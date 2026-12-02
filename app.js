@@ -239,7 +239,7 @@ async function handleSearch() {
         
         searchStations = stations;
         searchCity = city;
-        searchFilterMode = stationsResult.filterMode || 'Filtrado principal aplicado.';
+        searchFilterMode = stationsResult.filterMode || '';
         refreshFuelResults();
         if (cityCenter && map) {
             console.log('Centrado el mapa en:', cityCenter);
@@ -305,7 +305,7 @@ async function fetchGasStations(city) {
                    provincia.includes(normalizedCity);
         });
 
-        let filterMode = 'Filtrado por municipio/localidad/provincia.';
+        let filterMode = '';
         console.log('Estaciones encontradas para', normalizedCity + ':', filtered.length);
 
         // Debug: mostrar algunos ejemplos de lo que encontró
@@ -316,7 +316,7 @@ async function fetchGasStations(city) {
 
         if (filtered.length === 0) {
             console.warn('Sin resultados exactos, intentando búsqueda más amplia...');
-            filterMode = 'Búsqueda ampliada: municipio/localidad/provincia/dirección/rotulo tokenizado.';
+            filterMode = 'Resultados de búsqueda ampliada.';
 
             // Búsqueda alternativa por provincia + tokenización de término de búsqueda
             const tokens = normalizedCity.split(/\s+/).filter(t => t.length > 1);
@@ -1039,13 +1039,13 @@ function clearError() {
 
 function setFilterBanner(mode, detail) {
     if (!filterBanner) return;
-    if (!mode) {
+    if (!mode && !detail) {
         filterBanner.classList.add('hidden');
         filterBanner.textContent = '';
         return;
     }
 
-    filterBanner.textContent = `${mode}${detail ? ' — ' + detail : ''}`;
+    filterBanner.textContent = [mode, detail].filter(Boolean).join(' — ');
     filterBanner.classList.remove('hidden');
 }
 

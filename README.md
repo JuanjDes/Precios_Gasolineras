@@ -59,7 +59,7 @@ Abre `http://localhost:8000` en el navegador. Node.js solo se necesita para las 
 
 También puedes elegir una opción del desplegable **Ciudades populares**: rellena el campo y busca automáticamente. El desplegable vuelve a «Selecciona una ciudad» para permitir repetir la selección; la ciudad buscada permanece en el campo de texto.
 
-La búsqueda usa coincidencias parciales de texto; puede incluir una provincia entera u otras localidades con nombres similares. Si no encuentra coincidencias iniciales, amplía la búsqueda a palabras de la dirección y el rótulo, y a coincidencias parciales de provincia. El aviso de resultados indica el modo de búsqueda o el uso de caché.
+La búsqueda usa coincidencias parciales de texto; puede incluir una provincia entera u otras localidades con nombres similares. Si no encuentra coincidencias iniciales, amplía la búsqueda a palabras de la dirección y el rótulo, y a coincidencias parciales de provincia. Debajo del mapa se muestra el contador de resultados, con un aviso adicional si se amplía la búsqueda o se utiliza la caché.
 
 ### Navegar hasta una gasolinera
 
