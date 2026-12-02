@@ -76,7 +76,10 @@ function setup(initialStorage = [], options = {}) {
             requests.push(url);
             if (options.networkError) throw new Error('Offline');
             return { ok: !options.httpError, status: options.httpError || 200,
-                json: async () => ({ ListaEESSPrecio: options.rows || rows }) };
+                json: async () => {
+                    if (options.jsonError) throw new SyntaxError('Invalid JSON');
+                    return 'responseData' in options ? options.responseData : { ListaEESSPrecio: options.rows || rows };
+                } };
         },
         L: {
             marker: () => ({ bindPopup(html) { popups.push(html); return this; }, addTo() {} }),
@@ -120,13 +123,10 @@ test('consulta la dirección oficial operativa y distingue datos reales de un er
     const app = setup();
     const result = await app.context.fetchGasStations('alfa');
     assert.equal(app.requests[0], 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/');
-    assert.equal(result.isMock, false);
     assert.equal(result.stations[0].id, 'eess:101');
 
     const unavailable = setup([], { httpError: 503 });
-    const fallback = await unavailable.context.fetchGasStations('alfa');
-    assert.equal(fallback.isMock, true);
-    assert.ok(fallback.stations.every(station => station.id === null));
+    await assert.rejects(unavailable.context.fetchGasStations('alfa'), /precios oficiales/);
     assert.equal(unavailable.storage.has('gasolineras-ciudad-v3-alfa'), false);
 });
 
@@ -160,15 +160,10 @@ test('favoritos y cachés antiguos se conservan sin atribuirlos a estaciones rea
     assert.equal(app.storage.get(oldCacheKey), oldCache);
 });
 
-test('datos demo y estaciones sin IDEESS no se pueden guardar como favoritos', async () => {
-    const app = setup([], { networkError: true });
-    const result = await app.context.fetchGasStations('alfa');
-    assert.equal(result.isMock, true);
-    for (const station of result.stations) {
-        assert.equal(station.id, null);
-        assert.equal(app.context.toggleFavoriteStation(station.id), false);
-        assert.match(app.context.createFavoriteButtonHtml(station.id, false), /disabled/);
-    }
+test('estaciones sin IDEESS no se pueden guardar como favoritos', async () => {
+    const app = setup();
+    assert.equal(app.context.toggleFavoriteStation(null), false);
+    assert.match(app.context.createFavoriteButtonHtml(null, false), /disabled/);
     for (const invalid of [undefined, null, {}, '123" onclick="bad', '']) {
         assert.equal(app.context.getStationId(invalid), null);
     }
@@ -338,7 +333,6 @@ test('cada precio procede de su variante exacta sin sustituciones por E10, E25, 
         })),
     ] });
     const result = await app.context.fetchGasStations('alfa');
-    assert.equal(result.isMock, false);
     for (const [fuel, expected] of [['gasolina95', 1.501], ['gasolina98', 1.702], ['gasoleo', 1.403]]) {
         assert.equal(result.stations[0][fuel], expected);
         assert.ok(result.stations.slice(1).every(station => station[fuel] === null));
@@ -384,4 +378,80 @@ test('ignora caché con precios mezclados, conserva favoritos y muestra etiqueta
     assert.equal(app.fetches(), 1);
     assert.equal(cached.stations[0].gasoleo, null);
     assert.ok(app.storage.has('gasolineras-ciudad-v3-alfa'));
+});
+
+test('errores de red, HTTP, JSON y estructura muestran aviso sin resultados ficticios', async () => {
+    for (const failure of [
+        { networkError: true }, { httpError: 503 }, { jsonError: true },
+        { responseData: null }, { responseData: {} },
+        { responseData: { ListaEESSPrecio: {} } },
+        { responseData: { ListaEESSPrecio: [null] } },
+    ]) {
+        const app = setup([[favoritesKey, '["eess:101"]']], { realRender: true, ...failure });
+        app.getNode('city-input').value = 'alfa';
+        await app.context.handleSearch();
+        assert.match(app.getNode('error-message').textContent, /precios oficiales.*Buscar/);
+        assert.equal(app.getNode('error-message').classList.contains('hidden'), false);
+        assert.equal(app.getNode('loading-spinner').classList.contains('hidden'), true);
+        assert.equal(app.run('currentStations.length'), 0);
+        assert.equal(app.run('displayedStations.length'), 0);
+        assert.equal(app.popups.length, 0);
+        assert.equal(app.getNode('results-container').children.at(-1).children.length, 0);
+        for (const id of ['map', 'pagination', 'sort-options', 'filter-banner']) {
+            assert.equal(app.getNode(id).classList.contains('hidden'), true);
+        }
+        assert.equal(app.storage.has('gasolineras-ciudad-v3-alfa'), false);
+        assert.equal(app.storage.get(favoritesKey), '["eess:101"]');
+        changeFuel(app, 'gasoleo');
+        assert.match(app.getNode('error-message').textContent, /precios oficiales/);
+    }
+});
+
+test('un fallo tras una búsqueda limpia los resultados y Buscar permite reintentar', async () => {
+    const options = { realRender: true };
+    const app = setup([], options);
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.popups.length, 1);
+    const previousCache = app.storage.get('gasolineras-ciudad-v3-alfa');
+    app.getNode('city-input').value = 'beta';
+    options.networkError = true;
+    await app.context.handleSearch();
+    assert.equal(app.run('currentStations.length'), 0);
+    assert.equal(app.popups.length, 0);
+    assert.equal(app.storage.get('gasolineras-ciudad-v3-alfa'), previousCache);
+    options.networkError = false;
+    await app.getNode('search-btn').listeners.click();
+    assert.equal(app.run('currentStations[0].id'), 'eess:202');
+    assert.equal(app.popups.length, 1);
+    assert.equal(app.getNode('error-message').textContent, '');
+});
+
+test('una respuesta válida vacía se distingue de un error del servicio', async () => {
+    const app = setup([], { realRender: true, rows: [] });
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.getNode('error-message').textContent, 'No se encontraron gasolineras en alfa');
+    assert.equal(app.run('currentStations.length'), 0);
+});
+
+test('caché válida se identifica y caché caducada, dañada o inaccesible permite consultar la API', async () => {
+    const seed = setup();
+    await seed.context.fetchGasStations('alfa');
+    const cachedApp = setup([...seed.storage], { networkError: true });
+    const result = await cachedApp.context.fetchGasStations('alfa');
+    assert.match(result.filterMode, /caché/);
+    assert.equal(result.stations[0].id, 'eess:101');
+    assert.equal(cachedApp.fetches(), 0);
+
+    for (const raw of ['{broken', 'null', JSON.stringify({ timestamp: Date.now(), data: {} }),
+        JSON.stringify({ timestamp: Date.now(), data: [null] }),
+        JSON.stringify({ timestamp: Date.now() - 6 * 60 * 1000, data: [{ id: 'eess:999' }] })]) {
+        const app = setup([['gasolineras-ciudad-v3-alfa', raw]]);
+        assert.equal((await app.context.fetchGasStations('alfa')).stations[0].id, 'eess:101');
+        assert.equal(app.fetches(), 1);
+    }
+    const blockedStorage = setup([], { readError: true });
+    assert.equal((await blockedStorage.context.fetchGasStations('alfa')).stations[0].id, 'eess:101');
+    assert.equal(blockedStorage.fetches(), 1);
 });

@@ -65,9 +65,15 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 - Haz click en ⭐ para añadir/quitar favoritos
 - Los favoritos se guardan en tu navegador
 - Cada favorito se vincula al identificador `IDEESS` de la estación, por lo que se mantiene al cambiar de búsqueda, orden o página.
-- Las estaciones de demostración o sin identificador real no permiten guardar favoritos.
+- Las estaciones sin identificador real no permiten guardar favoritos.
 
 **Compatibilidad con favoritos anteriores:** la versión antigua guardaba posiciones de una búsqueda, sin identificar la gasolinera. No es posible convertirlas con seguridad. Se conserva intacta la clave antigua `gasolineras-favoritas`, se muestra un aviso para volver a marcar las favoritas y los nuevos favoritos se guardan en `gasolineras-favoritas-v2`. La caché por ciudad también utiliza una nueva versión para evitar reutilizar identificadores antiguos.
+
+### Errores de consulta
+
+Si falla la red, la API devuelve un error HTTP o la respuesta tiene un formato incorrecto, se muestra un aviso y no se generan estaciones ni precios ficticios. Puedes volver a pulsar **Buscar** para reintentarlo. Una consulta válida sin coincidencias muestra un mensaje de ausencia de resultados.
+
+La caché de una ciudad puede utilizarse durante cinco minutos y se identifica en el aviso de resultados. Si está caducada, dañada o no se puede leer, se intenta consultar la API. Los errores no borran los favoritos ni se guardan como resultados en caché.
 
 ### Comprobar favoritos y filtros durante el desarrollo
 

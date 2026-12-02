@@ -40,7 +40,6 @@ const pageSize = 10;
 let totalPages = 1;
 let userLocation = null;
 let cityCenter = null;
-let usingMockData = false; // Bandera para saber si está usando datos mock
 
 // Caché API por 10 minutos
 const CACHE_KEY = 'gasolineras-precios-cache';
@@ -200,7 +199,6 @@ async function handleSearch() {
     searchCity = null;
     currentStations = [];
     currentPage = 1;
-    usingMockData = false;
     sortOptions.classList.add('hidden');
     renderPage();
     
@@ -218,13 +216,6 @@ async function handleSearch() {
         console.log('Obteniendo estaciones para:', city);
         const stationsResult = await fetchGasStations(city);
         const stations = stationsResult.stations || [];
-        usingMockData = stationsResult.isMock || false;
-        
-        if (usingMockData) {
-            console.warn('⚠️ Usando DATOS DE DEMOSTRACIÓN (la API podría no estar disponible)');
-        } else {
-            console.log('✅ Usando datos REALES de la API');
-        }
         console.log('Estaciones obtenidas:', stations.length);
         
         searchStations = stations;
@@ -262,7 +253,6 @@ async function fetchGasStations(city) {
             console.log('Usando datos del caché de ciudad:', cityCached.length, 'estaciones');
             return {
                 stations: cityCached,
-                isMock: false,
                 filterMode: 'Resultados cargados desde caché (búsqueda previa para esta ciudad).'
             };
         }
@@ -275,7 +265,11 @@ async function fetchGasStations(city) {
         }
 
         const data = await response.json();
-        const stationsRaw = data.ListaEESSPrecio || [];
+        if (!data || !Array.isArray(data.ListaEESSPrecio) ||
+            !data.ListaEESSPrecio.every(item => item && typeof item === 'object' && !Array.isArray(item))) {
+            throw new Error('Respuesta de precios con formato inválido');
+        }
+        const stationsRaw = data.ListaEESSPrecio;
         console.log('API respondió con:', stationsRaw.length, 'estaciones totales');
 
         // Filtrar por municipio/localidad/provincia (filtro principal)
@@ -351,7 +345,7 @@ async function fetchGasStations(city) {
         // Si no hay resultados, devolver arreglo vacío
         if (mapped.length === 0) {
             console.warn('No hay estaciones mapeadas');
-            return { stations: [], isMock: false };
+            return { stations: [] };
         }
 
         console.log('Estaciones mapeadas:', mapped.length);
@@ -359,16 +353,11 @@ async function fetchGasStations(city) {
         // Guardar en caché por ciudad
         setCityCache(normalizedCity, mapped);
         
-        return { stations: mapped, isMock: false, filterMode };
+        return { stations: mapped, filterMode };
 
     } catch (error) {
         console.error('Error en fetchGasStations:', error);
-        console.log('Usando datos mock como fallback');
-        // Si la API falla (CORS / fuera de servicio), devolvemos datos mock para continuidad
-        return {
-            stations: getMockStations(city),
-            isMock: true
-        };
+        throw new Error('No se pudieron obtener los precios oficiales. Comprueba tu conexión y pulsa «Buscar» para reintentarlo.');
     }
 }
 
@@ -379,29 +368,6 @@ function parseFuelPrice(value) {
         value = Number(text.replace(',', '.'));
     }
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
-}
-
-function getMockStations(city) {
-    console.warn('⚠️ Usando datos MOCK (15 estaciones de demostración)');
-    const mockData = [
-        { id: 1, name: 'Gasolinera Repsol Premium', city, address: 'Calle Principal, 123', latitude: 40.4168, longitude: -3.7038, gasolina95: 1.549, gasoleo: 1.429, gasolina98: 1.659, distance: 2.3 },
-        { id: 2, name: 'Gasolinera Cepsa Express', city, address: 'Avenida de la Paz, 456', latitude: 40.42, longitude: -3.7, gasolina95: 1.539, gasoleo: 1.419, gasolina98: 1.649, distance: 3.1 },
-        { id: 3, name: 'BP Gasolinera', city, address: 'Plaza Mayor, 789', latitude: 40.415, longitude: -3.705, gasolina95: 1.559, gasoleo: 1.439, gasolina98: 1.669, distance: 1.8 },
-        { id: 4, name: 'Gasolinera Alcampo', city, address: 'Centro Comercial, 321', latitude: 40.418, longitude: -3.702, gasolina95: 1.519, gasoleo: 1.399, gasolina98: 1.629, distance: 4.5 },
-        { id: 5, name: 'Shell Gasolinera Centro', city, address: 'Paseo de la Castellana, 234', latitude: 40.425, longitude: -3.695, gasolina95: 1.555, gasoleo: 1.435, gasolina98: 1.665, distance: 2.1 },
-        { id: 6, name: 'OMV Gasolinera', city, address: 'Carrera 5, 567', latitude: 40.41, longitude: -3.71, gasolina95: 1.535, gasoleo: 1.415, gasolina98: 1.645, distance: 3.7 },
-        { id: 7, name: 'Gasolinera Galp', city, address: 'Avenida Diagonal, 890', latitude: 40.405, longitude: -3.693, gasolina95: 1.565, gasoleo: 1.445, gasolina98: 1.675, distance: 1.5 },
-        { id: 8, name: 'Repsol Express 24h', city, address: 'Calle Mayor, 111', latitude: 40.422, longitude: -3.708, gasolina95: 1.559, gasoleo: 1.439, gasolina98: 1.669, distance: 2.8 },
-        { id: 9, name: 'Gasolinera Campsa', city, address: 'Plaza de la República, 222', latitude: 40.408, longitude: -3.698, gasolina95: 1.529, gasoleo: 1.409, gasolina98: 1.639, distance: 3.4 },
-        { id: 10, name: 'Carrefour Gasolinera', city, address: 'Polígono Industrial, 333', latitude: 40.395, longitude: -3.715, gasolina95: 1.545, gasoleo: 1.425, gasolina98: 1.655, distance: 5.2 },
-        { id: 11, name: 'Gasolinera Eco', city, address: 'Montaña, 444', latitude: 40.43, longitude: -3.685, gasolina95: 1.525, gasoleo: 1.405, gasolina98: 1.635, distance: 1.2 },
-        { id: 12, name: 'Peugeot Gasolinera', city, address: 'Zona Norte, 555', latitude: 40.44, longitude: -3.68, gasolina95: 1.555, gasoleo: 1.435, gasolina98: 1.665, distance: 4.1 },
-        { id: 13, name: 'Gasolinera El Corte', city, address: 'Puerto, 666', latitude: 40.41, longitude: -3.72, gasolina95: 1.535, gasoleo: 1.415, gasolina98: 1.645, distance: 3.9 },
-        { id: 14, name: 'Leclerc Gasolinera', city, address: 'Carretera, 777', latitude: 40.403, longitude: -3.705, gasolina95: 1.549, gasoleo: 1.429, gasolina98: 1.659, distance: 2.6 },
-        { id: 15, name: 'Gasolinera Premium Select', city, address: 'Avenida 9 de Julio, 888', latitude: 40.415, longitude: -3.69, gasolina95: 1.567, gasoleo: 1.447, gasolina98: 1.677, distance: 2.0 }
-    ];
-    // Los datos de demostración no representan estaciones identificadas por la API.
-    return mockData.map((station, sourceOrder) => ({ ...station, id: null, sourceOrder }));
 }
 
 async function geocodeCity(city) {
@@ -498,15 +464,18 @@ function setCache(data) {
 // Funciones de caché por ciudad
 function getCityCache(city) {
     const key = CITY_CACHE_KEY_PREFIX + city.toLowerCase().trim();
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
     try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
         const obj = JSON.parse(raw);
-        if (Date.now() - obj.timestamp < CITY_CACHE_TTL) {
+        if (obj && Array.isArray(obj.data) &&
+            obj.data.every(station => station && typeof station === 'object' && !Array.isArray(station)) &&
+            Number.isFinite(obj.timestamp) && obj.timestamp <= Date.now() &&
+            Date.now() - obj.timestamp < CITY_CACHE_TTL) {
             return obj.data;
         }
     } catch (error) {
-        console.warn('Cache de ciudad corrupto', error);
+        console.warn('No se pudo leer la caché de ciudad', error);
     }
     return null;
 }
@@ -716,23 +685,6 @@ function calculateDistance(lat1, lon1, lat2, lon2) {
  */
 function displayStations(stations) {
     resultsContainer.innerHTML = '';
-
-    // Mostrar banner si está usando datos mock
-    if (usingMockData) {
-        const mockBanner = document.createElement('div');
-        mockBanner.style.cssText = `
-            background: #fff3cd;
-            border: 2px solid #ffc107;
-            border-radius: 8px;
-            padding: 12px 15px;
-            margin-bottom: 15px;
-            color: #856404;
-            font-weight: 500;
-            text-align: center;
-        `;
-        mockBanner.innerHTML = '⚠️ Usando datos de demostración (API no disponible en este momento)';
-        resultsContainer.appendChild(mockBanner);
-    }
 
     const selectedFuel = fuelSelect.value;
 
