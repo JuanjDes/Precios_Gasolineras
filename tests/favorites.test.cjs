@@ -60,6 +60,7 @@ function setup(initialStorage = [], options = {}) {
     };
     const context = vm.createContext({
         document, console: { log() {}, warn() {}, error() {} },
+        navigator: {},
         setTimeout: fn => fn(),
         localStorage: {
             getItem(key) {
@@ -74,6 +75,11 @@ function setup(initialStorage = [], options = {}) {
         fetch: async url => {
             fetches++;
             requests.push(url);
+            if (url.includes('/reverse?')) {
+                if (options.reverseError) throw new Error('Reverse unavailable');
+                return { ok: !options.reverseHttpError, status: options.reverseHttpError || 200,
+                    json: async () => options.reverseResponse };
+            }
             if (options.networkError) throw new Error('Offline');
             return { ok: !options.httpError, status: options.httpError || 200,
                 json: async () => {
@@ -511,4 +517,117 @@ test('el texto de búsqueda y los mensajes no insertan HTML', async () => {
     app.context.setFilterBanner(payload, payload);
     assert.equal(app.getNode('filter-banner').textContent, `${payload} — ${payload}`);
     assert.equal(app.getNode('filter-banner').innerHTML, '');
+});
+
+test('Usar mi ubicación busca automáticamente la ciudad y conserva combustible y favoritos', async () => {
+    for (const field of ['city', 'town', 'village', 'municipality']) {
+        const app = setup([[favoritesKey, '["eess:101"]']], {
+            realRender: true,
+            reverseResponse: { address: { country_code: 'es', [field]: 'Alfa', county: 'Otra provincia' } },
+            rows: [{ ...rows[0], 'Precio Gasoleo A': '1,45' }, rows[1]],
+        });
+        changeFuel(app, 'gasoleo');
+        app.getNode('city-input').value = 'beta';
+        app.context.navigator.geolocation = {
+            getCurrentPosition(success) { success({ coords: { latitude: 40.1, longitude: -3 } }); },
+        };
+        await app.getNode('use-location-btn').listeners.click();
+        assert.equal(app.getNode('city-input').value, 'Alfa');
+        assert.equal(app.run('searchCity'), 'Alfa');
+        assert.equal(app.run('currentStations.length'), 1);
+        assert.equal(app.run('currentStations[0].id'), 'eess:101');
+        assert.equal(app.getNode('fuel-select').value, 'gasoleo');
+        assert.ok(app.run('currentStations[0].distance') > 10);
+        assert.equal(app.popups.length, 1);
+        assert.match(app.popups[0], /Favorito: Sí/);
+        assert.match(app.getNode('location-status').textContent, /Ubicación activa: Alfa/);
+        assert.equal(app.getNode('use-location-btn').disabled, false);
+        assert.equal(app.fetches(), 2); // Geocodificación inversa y API de precios.
+    }
+});
+
+test('ubicación denegada, no disponible, caducada o inválida permite seguir buscando manualmente', async () => {
+    for (const code of [1, 2, 3, 'invalid', 'unsupported']) {
+        const app = setup([], { realRender: true });
+        app.getNode('city-input').value = 'alfa';
+        if (code !== 'unsupported') {
+            app.context.navigator.geolocation = { getCurrentPosition(success, failure) {
+                if (code === 'invalid') success({ coords: { latitude: NaN, longitude: -3 } });
+                else failure({ code });
+            } };
+        }
+        await app.getNode('use-location-btn').listeners.click();
+        assert.equal(app.fetches(), 0);
+        assert.equal(app.getNode('city-input').value, 'alfa');
+        assert.equal(app.getNode('location-status').className, 'location-status');
+        assert.ok(app.getNode('location-status').classList.contains('error'));
+        assert.ok(!app.getNode('use-location-btn').disabled);
+        await app.context.handleSearch();
+        assert.equal(app.run('currentStations[0].id'), 'eess:101');
+    }
+});
+
+test('no busca por provincia, dirección completa o país extranjero si no identifica ciudad española', async () => {
+    for (const extra of [
+        { reverseError: true }, { reverseHttpError: 503 },
+        { reverseResponse: null },
+        { reverseResponse: { address: { country_code: 'es', county: 'Alfa', state: 'Alfa', suburb: 'Alfa' }, display_name: 'Alfa' } },
+        { reverseResponse: { address: { country_code: 'fr', city: 'Alfa' } } },
+    ]) {
+        const app = setup([], { realRender: true, ...extra });
+        app.getNode('city-input').value = 'beta';
+        await app.context.handleSearch();
+        app.context.navigator.geolocation = {
+            getCurrentPosition(success) { success({ coords: { latitude: 40, longitude: -3 } }); },
+        };
+        await app.getNode('use-location-btn').listeners.click();
+        assert.equal(app.getNode('city-input').value, 'beta');
+        assert.equal(app.run('currentStations[0].id'), 'eess:202');
+        assert.equal(app.run('userLocation'), null);
+        assert.equal(app.fetches(), 2); // Búsqueda original y consulta inversa; sin otra búsqueda.
+        assert.match(app.getNode('location-status').textContent, /No se pudo identificar/);
+        assert.equal(app.getNode('use-location-btn').disabled, false);
+    }
+});
+
+test('una ubicación tardía no sustituye una búsqueda manual y evita solicitudes duplicadas', async () => {
+    const app = setup([], { realRender: true,
+        reverseResponse: { address: { country_code: 'es', city: 'Alfa' } } });
+    let resolvePosition;
+    let requests = 0;
+    app.context.navigator.geolocation = { getCurrentPosition(success) {
+        requests++;
+        resolvePosition = success;
+    } };
+    const pending = app.getNode('use-location-btn').listeners.click();
+    await app.getNode('use-location-btn').listeners.click();
+    assert.equal(requests, 1);
+    app.getNode('city-input').value = 'beta';
+    await app.context.handleSearch();
+    resolvePosition({ coords: { latitude: 40, longitude: -3 } });
+    await pending;
+    assert.equal(app.getNode('city-input').value, 'beta');
+    assert.equal(app.run('currentStations[0].id'), 'eess:202');
+    assert.match(app.getNode('location-status').textContent, /descartada/);
+    assert.equal(app.getNode('use-location-btn').disabled, false);
+});
+
+test('una búsqueda anterior pendiente no reemplaza los resultados de la ciudad actual', async () => {
+    const app = setup([], { realRender: true });
+    const originalFetch = app.context.fetchGasStations;
+    let finishOldSearch;
+    let markStarted;
+    const started = new Promise(resolve => { markStarted = resolve; });
+    app.context.fetchGasStations = city => city === 'alfa'
+        ? new Promise(resolve => { finishOldSearch = resolve; markStarted(); }) : originalFetch(city);
+    app.getNode('city-input').value = 'alfa';
+    const first = app.context.handleSearch();
+    await started;
+    app.getNode('city-input').value = 'beta';
+    await app.context.handleSearch();
+    finishOldSearch({ stations: [{ id: 'eess:101', gasolina95: 1.6 }] });
+    await first;
+    assert.equal(app.run('searchCity'), 'beta');
+    assert.equal(app.run('currentStations[0].id'), 'eess:202');
+    assert.equal(app.getNode('loading-spinner').classList.contains('hidden'), true);
 });

@@ -9,7 +9,7 @@ Aplicación web estática para consultar precios de combustible en España a par
 ## ✨ Características
 
 - 🔍 **Búsqueda por texto**: Filtra por municipio, localidad o provincia, con búsqueda ampliada si no hay coincidencias iniciales
-- 📍 **Geolocalización**: Calcula distancias aproximadas desde tu ubicación a las estaciones de la búsqueda
+- 📍 **Geolocalización**: Identifica tu ciudad, busca sus estaciones y calcula distancias aproximadas desde tu posición
 - 🗺️ **Mapa interactivo**: Muestra las estaciones con coordenadas de la página actual (hasta 10 resultados por página)
 - ⛽ **Múltiples combustibles**: Gasolina 95 (E5), Gasolina 98 (E5) y Gasóleo A
 - 📊 **Ordenación flexible**: Por precio, distancia o relevancia
@@ -62,10 +62,12 @@ La búsqueda usa coincidencias parciales de texto; puede incluir una provincia e
 ### Usar ubicación actual
 1. Haz click en "📍 Usar mi ubicación"
 2. Permite el acceso a geolocalización
-3. Busca una ciudad si todavía no has cargado resultados
-4. Pulsa **Distancia** para ordenar por cercanía
+3. La aplicación identifica tu ciudad en España, rellena el campo de búsqueda y carga automáticamente sus gasolineras
+4. Pulsa **Distancia** si quieres ordenar por cercanía
 
-El botón obtiene tu ubicación y recalcula distancias, manteniendo el criterio de ordenación activo. No inicia una búsqueda de estaciones cercanas ni filtra por radio. Las distancias son aproximaciones en línea recta, no trayectos por carretera.
+Se mantienen el combustible y el criterio de ordenación seleccionados. Se utiliza la misma búsqueda por texto que al escribir la ciudad; no se filtra por radio. Las distancias se calculan desde tu posición y son aproximaciones en línea recta, no trayectos por carretera.
+
+Si deniegas el permiso o no se puede identificar la ciudad, aparece un aviso y puedes buscar manualmente. Una ubicación que llega después de que cambies la búsqueda no sustituye tus resultados.
 
 ### Filtrar por combustible
 - Selecciona el tipo de combustible en el desplegable
@@ -108,7 +110,7 @@ node --check app.js
 node tests/favorites.test.cjs
 ```
 
-La suite contiene 22 pruebas con datos, red, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros, ordenación, paginación, correspondencia de precios, caché, errores de consulta y tratamiento de textos con HTML. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
+La suite contiene 27 pruebas con datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros, ordenación, paginación, correspondencia de precios, caché, errores de consulta, tratamiento de textos con HTML y búsqueda desde la ubicación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
 
 Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
 
@@ -175,7 +177,7 @@ Ejemplo reducido e ilustrativo; los precios no representan una consulta actual:
 
 Estas funciones no están implementadas:
 
-- [ ] Búsqueda por cercanía o radio desde la ubicación
+- [ ] Filtro por radio desde la ubicación
 - [ ] Vista independiente de favoritos
 - [ ] Mostrar fecha de actualización de los precios
 - [ ] PWA (Progressive Web App)

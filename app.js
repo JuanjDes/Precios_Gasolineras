@@ -40,6 +40,7 @@ const pageSize = 10;
 let totalPages = 1;
 let userLocation = null;
 let cityCenter = null;
+let searchRequestId = 0;
 
 // Caché API por 10 minutos
 const CACHE_KEY = 'gasolineras-precios-cache';
@@ -81,41 +82,54 @@ fuelSelect.addEventListener('change', () => {
     if (searchCity !== null) refreshFuelResults();
 });
 
-useLocationBtn.addEventListener('click', () => {
+useLocationBtn.addEventListener('click', handleUseLocation);
+
+async function handleUseLocation() {
+    if (useLocationBtn.disabled) return;
     if (!navigator.geolocation) {
         setLocationStatus('Geolocalización no disponible en este navegador', 'error');
         return;
     }
 
+    const previousSearchId = searchRequestId;
+    const previousInput = cityInput.value;
+    useLocationBtn.disabled = true;
     setLocationStatus('Obteniendo ubicación…');
-    navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-            userLocation = {
-                lat: pos.coords.latitude,
-                lng: pos.coords.longitude
-            };
-
-            // Primero intentar reverse geocoding para obtener ciudad
-            const placeName = await reverseGeocode(userLocation.lat, userLocation.lng);
-            if (placeName) {
-                setLocationStatus(`Ubicación activa: ${placeName}`, 'activado');
-            } else {
-                // Fallback a coordenadas si no hay ciudad
-                const coordsText = `${userLocation.lat.toFixed(5)}, ${userLocation.lng.toFixed(5)}`;
-                setLocationStatus(`Ubicación activa: ${coordsText}`, 'activado');
-            }
-
-            if (currentStations.length > 0) {
-                updateDistanceForStations();
-                sortAndDisplay(getActiveSortType());
-            }
-        },
-        (err) => {
-            setLocationStatus(`Error geolocalización: ${err.message}`, 'error');
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-    );
-});
+    try {
+        const pos = await new Promise((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject,
+                { enableHighAccuracy: true, timeout: 10000 });
+        });
+        const location = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (!Number.isFinite(location.lat) || !Number.isFinite(location.lng) ||
+            Math.abs(location.lat) > 90 || Math.abs(location.lng) > 180) {
+            throw new Error('La ubicación recibida no es válida.');
+        }
+        setLocationStatus('Identificando tu ciudad…');
+        const placeName = await reverseGeocode(location.lat, location.lng);
+        if (previousSearchId !== searchRequestId || cityInput.value !== previousInput) {
+            setLocationStatus('Ubicación descartada: has cambiado la búsqueda.');
+            return;
+        }
+        if (!placeName) {
+            setLocationStatus('No se pudo identificar tu ciudad en España. Escríbela y pulsa Buscar.', 'error');
+            return;
+        }
+        userLocation = location;
+        cityInput.value = placeName;
+        setLocationStatus(`Ubicación activa: ${placeName}`, 'activado');
+        await handleSearch();
+    } catch (error) {
+        const messages = {
+            1: 'Permiso de ubicación denegado. Puedes escribir la ciudad y pulsar Buscar.',
+            2: 'No se pudo obtener tu ubicación. Vuelve a intentarlo o escribe la ciudad.',
+            3: 'Se agotó el tiempo para obtener tu ubicación. Vuelve a intentarlo.'
+        };
+        setLocationStatus(messages[error.code] || `Error de ubicación: ${error.message}`, 'error');
+    } finally {
+        useLocationBtn.disabled = false;
+    }
+}
 
 sortButtons.forEach(btn => {
     btn.addEventListener('click', () => {
@@ -192,6 +206,7 @@ async function handleSearch() {
         return;
     }
 
+    const requestId = ++searchRequestId;
     showLoading(true);
     clearError();
     setFilterBanner(null);
@@ -209,12 +224,15 @@ async function handleSearch() {
     try {
         // Geocodificar ciudad para ubicaciones y distancias aproximadas
         console.log('Geocodificando ciudad:', city);
-        cityCenter = await geocodeCity(city);
+        const center = await geocodeCity(city);
+        if (requestId !== searchRequestId) return;
+        cityCenter = center;
         console.log('Resultado geocodificación:', cityCenter);
 
         // Llamar a la API para obtener gasolineras
         console.log('Obteniendo estaciones para:', city);
         const stationsResult = await fetchGasStations(city);
+        if (requestId !== searchRequestId) return;
         const stations = stationsResult.stations || [];
         console.log('Estaciones obtenidas:', stations.length);
         
@@ -229,6 +247,7 @@ async function handleSearch() {
         showLoading(false);
         console.log('Búsqueda completada exitosamente');
     } catch (error) {
+        if (requestId !== searchRequestId) return;
         console.error('Error en handleSearch:', error);
         console.error('Stack trace:', error.stack);
         showError(`Error al buscar gasolineras: ${error.message}`);
@@ -427,12 +446,12 @@ async function reverseGeocode(lat, lng) {
         }
 
         const data = await response.json();
-        const addr = data.address || {};
-        const place = addr.city || addr.town || addr.village || addr.suburb || addr.hamlet || addr.county || addr.state;
-        if (place) {
-            return place;
-        }
-        return data.display_name || null;
+        const addr = data?.address || {};
+        if (addr.country_code !== 'es') return null;
+        // Una provincia, barrio o dirección completa no identifica la ciudad buscada.
+        const place = [addr.city, addr.town, addr.village, addr.municipality]
+            .find(value => typeof value === 'string' && value.trim());
+        return place ? place.trim() : null;
     } catch (error) {
         console.warn('Error en reverseGeocode:', error);
         return null;
