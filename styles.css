@@ -593,30 +593,49 @@ main {
 }
 
 .station-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
     margin-top: 20px;
     text-align: center;
 }
 
-.center-map-btn {
+.center-map-btn,
+.navigate-btn {
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     color: white;
     border: none;
     padding: 10px 20px;
     border-radius: 6px;
     font-weight: 600;
+    font-family: inherit;
+    font-size: 0.9rem;
+    text-decoration: none;
     cursor: pointer;
     transition: all 0.2s ease;
 }
 
-.center-map-btn:hover:not(:disabled) {
+.center-map-btn:hover:not(:disabled),
+.navigate-btn:hover:not(:disabled) {
     transform: translateY(-2px);
     box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
 }
 
-.center-map-btn:disabled {
+.center-map-btn:disabled,
+.navigate-btn:disabled {
     background: #ccc;
     cursor: not-allowed;
     transform: none;
+}
+
+.navigate-btn:focus-visible {
+    outline: 2px solid #333;
+    outline-offset: 3px;
+}
+
+.leaflet-popup-content a.navigate-btn {
+    color: white;
 }
 
 /* ===== ANIMACIONES ===== */

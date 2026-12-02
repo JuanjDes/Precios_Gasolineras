@@ -631,3 +631,47 @@ test('una búsqueda anterior pendiente no reemplaza los resultados de la ciudad 
     assert.equal(app.run('currentStations[0].id'), 'eess:202');
     assert.equal(app.getNode('loading-spinner').classList.contains('hidden'), true);
 });
+
+test('el detalle ofrece Navegar con destino exacto en Google Maps y ruta en coche', async () => {
+    const app = setup();
+    const station = (await app.context.fetchGasStations('alfa')).stations[0];
+    app.context.showStationDetail(station, 'gasolina95');
+    const detail = app.document.body.children.at(-1);
+    const control = detail.querySelector('.station-actions').children.at(-1);
+    assert.equal(control.textContent, '🧭 Navegar');
+    const url = new URL(control.href);
+    assert.equal(url.origin, 'https://www.google.com');
+    assert.equal(url.pathname, '/maps/dir/');
+    assert.equal(url.searchParams.get('api'), '1');
+    assert.equal(url.searchParams.get('destination'), '40,-3');
+    assert.equal(url.searchParams.get('travelmode'), 'driving');
+    assert.equal(url.searchParams.get('dir_action'), 'navigate');
+    assert.equal(url.searchParams.has('origin'), false);
+    assert.equal(control.target, '_blank');
+    assert.equal(control.rel, 'noopener noreferrer');
+    assert.match(detail.innerHTML, /center-map-btn/);
+    app.run('map = {}; markersLayer = { clearLayers() {} };');
+    app.context.renderMapMarkers([station]);
+    const popup = app.popups.at(-1);
+    const popupHref = popup.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&');
+    assert.equal(popupHref, control.href);
+    assert.match(popup, /target="_blank" rel="noopener noreferrer"/);
+    assert.match(popup, /🧭 Navegar/);
+});
+
+test('Navegar se desactiva sin coordenadas válidas y no admite contenido en la URL', async () => {
+    const app = setup();
+    for (const [latitude, longitude] of [[null, -3], [40, undefined], [NaN, -3],
+        [Infinity, -3], [91, -3], [40, -181], [0, 0], ['40', -3], ['" onclick="alert(1)', -3]]) {
+        const station = { latitude, longitude };
+        assert.equal(app.context.getNavigationUrl(station), null);
+        app.context.showStationDetail(station, 'gasolina95');
+        const control = app.document.body.children.at(-1).querySelector('.station-actions').children.at(-1);
+        assert.equal(control.disabled, true);
+        assert.equal(control.href, undefined);
+    }
+    assert.ok(app.context.getNavigationUrl({ latitude: 40, longitude: 0 }));
+    const missing = setup([], { rows: [{ ...rows[0], Latitud: '' }] });
+    const station = (await missing.context.fetchGasStations('alfa')).stations[0];
+    assert.equal(missing.context.getNavigationUrl(station), null);
+});

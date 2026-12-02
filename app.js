@@ -354,8 +354,8 @@ async function fetchGasStations(city) {
             name: item.Rótulo || item.Dirección || 'Gasolinera',
             city: item.Municipio || item.Localidad || city,
             address: item.Dirección || 'Dirección no disponible',
-            latitude: parseFloat((item.Latitud || '0').replace(',', '.')) || 0,
-            longitude: parseFloat((item['Longitud (WGS84)'] || '0').replace(',', '.')) || 0,
+            latitude: parseFloat((item.Latitud || '').replace(',', '.')),
+            longitude: parseFloat((item['Longitud (WGS84)'] || '').replace(',', '.')),
             gasolina95: parseFuelPrice(item['Precio Gasolina 95 E5']),
             gasolina98: parseFuelPrice(item['Precio Gasolina 98 E5']),
             gasoleo: parseFuelPrice(item['Precio Gasoleo A']),
@@ -681,6 +681,8 @@ function renderMapMarkers(stations) {
 
         const marker = L.marker([station.latitude, station.longitude]);
         const isFavorite = isFavoriteStation(station.id);
+        // URL de dominio fijo y coordenadas numéricas validadas; codificar separadores HTML.
+        const navigationUrl = getNavigationUrl(station)?.replace(/&/g, '&amp;');
         marker.bindPopup(`
             <strong>${escapeHtmlText(station.name)}</strong><br>
             ${escapeHtmlText(station.address)}<br>
@@ -689,6 +691,12 @@ function renderMapMarkers(stations) {
             ${FUEL_LABELS.gasolina98}: ${station.gasolina98 > 0 ? `${station.gasolina98.toFixed(3)}€` : 'N/D'}<br>
             ${FUEL_LABELS.gasoleo}: ${station.gasoleo > 0 ? `${station.gasoleo.toFixed(3)}€` : 'N/D'}<br>
             Favorito: ${isFavorite ? 'Sí' : 'No'}
+            <div class="station-actions">
+                ${navigationUrl
+                    ? `<a class="navigate-btn" href="${navigationUrl}" target="_blank" rel="noopener noreferrer"
+                        aria-label="Navegar con Google Maps (se abre fuera de esta página)">🧭 Navegar</a>`
+                    : '<button class="navigate-btn" type="button" disabled title="No hay coordenadas válidas para navegar">🧭 Navegar</button>'}
+            </div>
         `);
         marker.addTo(markersLayer);
     });
@@ -774,6 +782,15 @@ function displayStations(stations) {
     resultsContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+function getNavigationUrl(station) {
+    const { latitude, longitude } = station;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
+        (latitude === 0 && longitude === 0)) return null;
+    const destination = encodeURIComponent(`${latitude},${longitude}`);
+    return `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving&dir_action=navigate`;
+}
+
 // Función para mostrar detalles completos de una gasolinera
 function showStationDetail(station, selectedFuel) {
     // Crear modal/overlay para los detalles
@@ -823,6 +840,22 @@ function showStationDetail(station, selectedFuel) {
 
     overlay.querySelector('.station-name').textContent = `⛽ ${station.name ?? ''}`;
     overlay.querySelector('.station-address').textContent = `📍 ${station.address ?? ''}`;
+
+    const navigationUrl = getNavigationUrl(station);
+    const navigateControl = document.createElement(navigationUrl ? 'a' : 'button');
+    navigateControl.className = 'navigate-btn';
+    navigateControl.textContent = '🧭 Navegar';
+    if (navigationUrl) {
+        navigateControl.href = navigationUrl;
+        navigateControl.target = '_blank';
+        navigateControl.rel = 'noopener noreferrer';
+        navigateControl.setAttribute('aria-label', 'Navegar con Google Maps (se abre fuera de esta página)');
+    } else {
+        navigateControl.type = 'button';
+        navigateControl.disabled = true;
+        navigateControl.title = 'No hay coordenadas válidas para navegar';
+    }
+    overlay.querySelector('.station-actions').appendChild(navigateControl);
 
     // Event listeners
     const closeBtn = overlay.querySelector('.close-detail-btn');

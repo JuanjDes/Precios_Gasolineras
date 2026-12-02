@@ -61,6 +61,12 @@ También puedes elegir una opción del desplegable **Ciudades populares**: relle
 
 La búsqueda usa coincidencias parciales de texto; puede incluir una provincia entera u otras localidades con nombres similares. Si no encuentra coincidencias iniciales, amplía la búsqueda a palabras de la dirección y el rótulo, y a coincidencias parciales de provincia. El aviso de resultados indica el modo de búsqueda o el uso de caché.
 
+### Navegar hasta una gasolinera
+
+También puedes pulsar un marcador del mapa y elegir **Navegar** en su ventana de información.
+
+Pulsa una estación para abrir su detalle. Junto a **Centrar en mapa**, **Navegar** abre Google Maps con una ruta en coche hacia sus coordenadas. El enlace solicita navegación; Google Maps puede mostrar una vista previa según el dispositivo y la ubicación disponible ([documentación de Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)). No necesitas activar antes la ubicación en esta aplicación. Si no hay coordenadas válidas, el control queda desactivado.
+
 ### Usar ubicación actual
 1. Haz click en "📍 Usar mi ubicación"
 2. Permite el acceso a geolocalización
@@ -112,7 +118,7 @@ node --check app.js
 node tests/favorites.test.cjs
 ```
 
-La suite contiene 27 pruebas con datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros, ordenación, paginación, correspondencia de precios, caché, errores de consulta, tratamiento de textos con HTML y búsqueda desde la ubicación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
+La suite contiene 29 pruebas con datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros, ordenación, paginación, correspondencia de precios, caché, errores de consulta, tratamiento de textos con HTML, búsqueda desde la ubicación y enlaces de navegación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
 
 Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
 
