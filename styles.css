@@ -221,7 +221,8 @@ main {
     flex-wrap: wrap;
 }
 
-.sort-btn {
+.sort-btn,
+.nearby-btn {
     padding: 8px 16px;
     background-color: white;
     border: 2px solid #ddd;
@@ -232,18 +233,38 @@ main {
     font-size: 0.9rem;
 }
 
-.sort-btn:hover {
+.sort-btn:hover,
+.nearby-btn:hover:not(:disabled) {
     border-color: #667eea;
     color: #667eea;
     transform: translateY(-2px);
     box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
 }
 
-.sort-btn.active {
+.sort-btn.active,
+.nearby-btn.active {
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     color: white;
     border-color: #667eea;
     box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+}
+
+.nearby-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.nearby-btn:focus-visible {
+    outline: 2px solid #667eea;
+    outline-offset: 3px;
+}
+
+.distance-reference {
+    flex-basis: 100%;
+    margin: 0;
+    color: #555;
+    font-size: 0.9rem;
+    line-height: 1.5;
 }
 
 .results-container {

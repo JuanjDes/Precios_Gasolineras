@@ -54,8 +54,16 @@ function setup(initialStorage = [], options = {}) {
         if (!nodes.has(id)) nodes.set(id, element());
         return nodes.get(id);
     }
+    const sortControls = ['relevance', 'price-asc', 'price-desc'].map(sort => {
+        const button = element();
+        button.dataset = { sort };
+        if (sort === 'relevance') button.classList.add('active');
+        return button;
+    });
     const document = {
-        getElementById: getNode, querySelectorAll: () => [], querySelector: () => null,
+        getElementById: getNode,
+        querySelectorAll: selector => selector === '.sort-btn' ? sortControls : [],
+        querySelector: () => sortControls.find(button => button.classList.contains('active')) || null,
         createElement: element, body: element(),
     };
     const context = vm.createContext({
@@ -100,7 +108,7 @@ function setup(initialStorage = [], options = {}) {
     } else {
         context.renderPage = () => { renders++; };
     }
-    return { context, storage, getNode, document, popups, requests,
+    return { context, storage, getNode, document, popups, requests, sortControls,
         fetches: () => fetches, renders: () => renders,
         run: code => vm.runInContext(code, context) };
 }
@@ -674,4 +682,83 @@ test('Navegar se desactiva sin coordenadas válidas y no admite contenido en la 
     const missing = setup([], { rows: [{ ...rows[0], Latitud: '' }] });
     const station = (await missing.context.fetchGasStations('alfa')).stations[0];
     assert.equal(missing.context.getNavigationUrl(station), null);
+});
+
+const nearbyRows = [
+    ...Array.from({ length: 15 }, (_, i) => ({
+        ...rows[0], IDEESS: String(700 + i), Rótulo: `Cercana ${i}`,
+        Latitud: String(40 + (14 - i) / 100),
+        'Precio Gasolina 95 E5': String(1 + i / 100),
+        'Precio Gasolina 98 E5': i < 4 ? String(2 + i / 100) : '',
+    })),
+    { ...rows[0], IDEESS: '999', Latitud: '', 'Precio Gasolina 95 E5': '0,5' },
+];
+
+test('las 10 más cercanas se seleccionan antes de ordenar por precio o relevancia', async () => {
+    const app = setup([[favoritesKey, '["eess:714"]']], { realRender: true, rows: nearbyRows });
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    app.sortControls[1].listeners.click(); // Precio menor.
+    app.getNode('next-page').listeners.click();
+    app.getNode('nearby-btn').listeners.click();
+    assert.equal(app.run('currentPage'), 1);
+    assert.equal(app.run('currentStations.length'), 10);
+    assert.equal(app.run('currentStations[0].id'), 'eess:705');
+    assert.equal(app.run('currentStations[9].id'), 'eess:714');
+    assert.equal(app.context.getActiveSortType(), 'price-asc');
+    assert.equal(app.getNode('nearby-btn').attributes['aria-pressed'], 'true');
+    assert.match(app.getNode('filter-banner').textContent, /10 más cercanas de 16/);
+    assert.match(app.getNode('distance-reference').textContent, /punto de referencia de alfa/);
+    assert.equal(app.popups.length, 10);
+    assert.match(app.popups[9], /0\.00 km/);
+    assert.match(app.popups[9], /Favorito: Sí/);
+    assert.equal(app.getNode('results-container').children.at(-1).children.length, 10);
+    app.sortControls[2].listeners.click(); // Precio mayor, dentro de las mismas diez.
+    assert.equal(app.run('currentStations[0].id'), 'eess:714');
+    app.sortControls[0].listeners.click(); // Orden original de las seleccionadas.
+    assert.equal(app.run('currentStations[0].id'), 'eess:705');
+    app.getNode('nearby-btn').listeners.click();
+    assert.equal(app.run('currentStations.length'), 16);
+    assert.equal(app.run('currentStations[0].id'), 'eess:700');
+    assert.equal(app.getNode('nearby-btn').attributes['aria-pressed'], 'false');
+    assert.equal(app.fetches(), 1);
+});
+
+test('cercanía se recalcula al cambiar combustible y usa la ubicación real cuando existe', async () => {
+    const app = setup([], { realRender: true, rows: nearbyRows });
+    app.run('userLocation = {lat: 40.14, lng: -3}');
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    app.getNode('nearby-btn').listeners.click();
+    assert.equal(app.run('currentStations[0].id'), 'eess:700');
+    assert.equal(app.run('currentStations[9].id'), 'eess:709');
+    assert.match(app.getNode('distance-reference').textContent, /desde tu ubicación/);
+    changeFuel(app, 'gasolina98');
+    assert.equal(app.run('currentStations.length'), 4);
+    assert.equal(app.run('currentStations[0].id'), 'eess:700');
+    assert.match(app.getNode('filter-banner').textContent, /4 más cercanas de 4/);
+    changeFuel(app, 'gasolina95');
+    assert.equal(app.run('currentStations.length'), 10);
+    changeFuel(app, 'gasoleo');
+    assert.equal(app.run('currentStations.length'), 0);
+    assert.equal(app.getNode('nearby-btn').disabled, true);
+    changeFuel(app, 'gasolina95');
+    assert.equal(app.run('currentStations.length'), 16);
+    assert.equal(app.getNode('nearby-btn').disabled, false);
+    assert.equal(app.fetches(), 1);
+});
+
+test('sin referencia no se filtra por cercanía y distancias desconocidas no cuentan como cero', async () => {
+    const app = setup([], { realRender: true, rows: nearbyRows });
+    app.context.geocodeCity = async () => null;
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.getNode('nearby-btn').disabled, true);
+    app.getNode('nearby-btn').listeners.click();
+    assert.equal(app.run('currentStations.length'), 16);
+    assert.ok(app.run('currentStations.every(station => station.distance === null)'));
+    assert.match(app.getNode('distance-reference').textContent, /No se pueden calcular/);
+    assert.match(app.popups[0], /Distancia no disponible/);
+    assert.equal(app.context.formatStationDistance(0), '0.00 km');
+    assert.equal(app.context.formatStationDistance(null), 'Distancia no disponible');
 });

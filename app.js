@@ -20,6 +20,8 @@ const errorMessage = document.getElementById('error-message');
 const popularCitySelect = document.getElementById('popular-city-select');
 const sortOptions = document.getElementById('sort-options');
 const sortButtons = document.querySelectorAll('.sort-btn');
+const nearbyBtn = document.getElementById('nearby-btn');
+const distanceReference = document.getElementById('distance-reference');
 const filterBanner = document.getElementById('filter-banner');
 const fuelSelect = document.getElementById('fuel-select');
 const useLocationBtn = document.getElementById('use-location-btn');
@@ -41,6 +43,8 @@ let totalPages = 1;
 let userLocation = null;
 let cityCenter = null;
 let searchRequestId = 0;
+let nearbyOnly = false;
+const nearbyLimit = 10;
 
 // Caché API por 10 minutos
 const CACHE_KEY = 'gasolineras-precios-cache';
@@ -81,6 +85,12 @@ popularCitySelect.addEventListener('change', () => {
 
 fuelSelect.addEventListener('change', () => {
     if (searchCity !== null) refreshFuelResults();
+});
+
+nearbyBtn.addEventListener('click', () => {
+    if (nearbyBtn.disabled || searchCity === null) return;
+    nearbyOnly = !nearbyOnly;
+    refreshFuelResults();
 });
 
 useLocationBtn.addEventListener('click', handleUseLocation);
@@ -215,6 +225,7 @@ async function handleSearch() {
     searchCity = null;
     currentStations = [];
     currentPage = 1;
+    distanceReference.textContent = '';
     sortOptions.classList.add('hidden');
     renderPage();
     
@@ -522,9 +533,27 @@ function refreshFuelResults() {
     const fuelLabel = fuelSelect.options[fuelSelect.selectedIndex].text;
     currentStations = applyFuelFilter(searchStations, selectedFuel);
     updateDistanceForStations();
+    const fuelCount = currentStations.length;
+    const locatedStations = currentStations.filter(station => Number.isFinite(station.distance));
+    nearbyBtn.disabled = locatedStations.length === 0;
+    // Sin distancias utilizables, volver a mostrar todos los resultados.
+    if (nearbyBtn.disabled) nearbyOnly = false;
+    if (nearbyOnly) {
+        currentStations = locatedStations
+            .sort((a, b) => a.distance - b.distance || a.sourceOrder - b.sourceOrder)
+            .slice(0, nearbyLimit);
+    }
+    nearbyBtn.classList.toggle('active', nearbyOnly);
+    nearbyBtn.setAttribute('aria-pressed', String(nearbyOnly));
+    const reference = userLocation ? 'tu ubicación' : cityCenter ? `el punto de referencia de ${searchCity}` : null;
+    distanceReference.textContent = reference
+        ? `Distancias en línea recta desde ${reference}. «Más cercanas» selecciona hasta ${nearbyLimit} estaciones de esta búsqueda con el combustible elegido; se aplica el orden seleccionado.`
+        : 'No se pueden calcular distancias. Usa tu ubicación o busca una ciudad que se pueda localizar.';
     setFilterBanner(searchFilterMode,
-        `${currentStations.length} de ${searchStations.length} estaciones con ${fuelLabel}`);
-    sortOptions.classList.toggle('hidden', currentStations.length === 0);
+        nearbyOnly
+            ? `${currentStations.length} más cercanas de ${fuelCount} estaciones con ${fuelLabel}`
+            : `${currentStations.length} de ${searchStations.length} estaciones con ${fuelLabel}`);
+    sortOptions.classList.toggle('hidden', searchStations.length === 0);
     sortAndDisplay(getActiveSortType());
 
     if (searchStations.length === 0) {
@@ -544,9 +573,6 @@ function sortAndDisplay(sortType) {
             break;
         case 'price-desc':
             sortedStations.sort((a, b) => b[selectedFuel] - a[selectedFuel]);
-            break;
-        case 'distance':
-            sortedStations.sort((a, b) => a.distance - b.distance);
             break;
         case 'relevance':
         default:
@@ -585,16 +611,17 @@ function applyFuelFilter(stations, fuelType) {
 
 function updateDistanceForStations(referenceLocation) {
     const ref = referenceLocation || userLocation || cityCenter;
-    if (!ref) return;
+    const hasReference = ref && Number.isFinite(ref.lat) && Number.isFinite(ref.lng) &&
+        Math.abs(ref.lat) <= 90 && Math.abs(ref.lng) <= 180;
 
     currentStations = currentStations.map(station => {
-        if (station.latitude && station.longitude) {
+        if (hasReference && hasStationCoordinates(station)) {
             return {
                 ...station,
                 distance: calculateDistance(ref.lat, ref.lng, station.latitude, station.longitude)
             };
         }
-        return station;
+        return { ...station, distance: null };
     });
 }
 
@@ -677,7 +704,7 @@ function renderMapMarkers(stations) {
     markersLayer.clearLayers();
 
     stations.forEach(station => {
-        if (!station.latitude || !station.longitude) return;
+        if (!hasStationCoordinates(station)) return;
 
         const marker = L.marker([station.latitude, station.longitude]);
         const isFavorite = isFavoriteStation(station.id);
@@ -686,7 +713,7 @@ function renderMapMarkers(stations) {
         marker.bindPopup(`
             <strong>${escapeHtmlText(station.name)}</strong><br>
             ${escapeHtmlText(station.address)}<br>
-            ${station.distance > 0 ? station.distance.toFixed(2) + ' km' : 'Distancia no disponible'}<br>
+            ${formatStationDistance(station.distance)}<br>
             ${FUEL_LABELS.gasolina95}: ${station.gasolina95 > 0 ? `${station.gasolina95.toFixed(3)}€` : 'N/D'}<br>
             ${FUEL_LABELS.gasolina98}: ${station.gasolina98 > 0 ? `${station.gasolina98.toFixed(3)}€` : 'N/D'}<br>
             ${FUEL_LABELS.gasoleo}: ${station.gasoleo > 0 ? `${station.gasoleo.toFixed(3)}€` : 'N/D'}<br>
@@ -729,7 +756,7 @@ function displayStations(stations) {
 
     stations.forEach(station => {
         const fuelPrice = station[selectedFuel] && station[selectedFuel] > 0 ? `${station[selectedFuel].toFixed(3)}€` : 'N/D';
-        const distanceText = station.distance && station.distance > 0 ? `${station.distance.toFixed(2)} km` : 'Sin ubicación';
+        const distanceText = formatStationDistance(station.distance);
 
         const isFavorite = isFavoriteStation(station.id);
 
@@ -782,11 +809,20 @@ function displayStations(stations) {
     resultsContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function getNavigationUrl(station) {
+function formatStationDistance(distance) {
+    return Number.isFinite(distance) && distance >= 0 ? `${distance.toFixed(2)} km` : 'Distancia no disponible';
+}
+
+function hasStationCoordinates(station) {
     const { latitude, longitude } = station;
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-        Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
-        (latitude === 0 && longitude === 0)) return null;
+    return Number.isFinite(latitude) && Number.isFinite(longitude) &&
+        Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 &&
+        (latitude !== 0 || longitude !== 0);
+}
+
+function getNavigationUrl(station) {
+    if (!hasStationCoordinates(station)) return null;
+    const { latitude, longitude } = station;
     const destination = encodeURIComponent(`${latitude},${longitude}`);
     return `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving&dir_action=navigate`;
 }
@@ -810,7 +846,7 @@ function showStationDetail(station, selectedFuel) {
                     <div class="station-name"></div>
                     <div class="station-address"></div>
                     <div class="station-address" style="font-size: 0.85rem; color: #999;">
-                        Distancia: ${station.distance && station.distance > 0 ? `${station.distance.toFixed(2)} km` : 'Sin ubicación'}
+                        Distancia: ${formatStationDistance(station.distance)}
                     </div>
                     <div class="price-group">
                         <span class="price-label">Precio ${FUEL_LABELS[selectedFuel]}</span>

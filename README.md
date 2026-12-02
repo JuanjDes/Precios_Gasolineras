@@ -12,7 +12,7 @@ Aplicación web estática para consultar precios de combustible en España a par
 - 📍 **Geolocalización**: Identifica tu ciudad, busca sus estaciones y calcula distancias aproximadas desde tu posición
 - 🗺️ **Mapa interactivo**: Muestra las estaciones con coordenadas de la página actual (hasta 10 resultados por página)
 - ⛽ **Múltiples combustibles**: Gasolina 95 (E5), Gasolina 98 (E5) y Gasóleo A
-- 📊 **Ordenación flexible**: Por precio, distancia o relevancia
+- 📊 **Ordenación flexible**: Por precio o relevancia, combinable con el filtro de las 10 estaciones más cercanas
 - ⭐ **Favoritos**: Guarda tus gasolineras preferidas
 - 📱 **Diseño adaptable**: Incluye estilos para pantallas de escritorio y móvil
 - ⚡ **Caché por ciudad**: Reutiliza durante cinco minutos los resultados de una búsqueda
@@ -71,7 +71,7 @@ Pulsa una estación para abrir su detalle. Junto a **Centrar en mapa**, **Navega
 1. Haz click en "📍 Usar mi ubicación"
 2. Permite el acceso a geolocalización
 3. La aplicación identifica tu ciudad en España, rellena el campo de búsqueda y carga automáticamente sus gasolineras
-4. Pulsa **Distancia** si quieres ordenar por cercanía
+4. Activa **Más cercanas (10)** si quieres limitar los resultados a las 10 estaciones más próximas y elige su orden por precio o relevancia
 
 Se mantienen el combustible y el criterio de ordenación seleccionados. Se utiliza la misma búsqueda por texto que al escribir la ciudad; no se filtra por radio. Las distancias se calculan desde tu posición y son aproximaciones en línea recta, no trayectos por carretera.
 
@@ -88,7 +88,12 @@ Si deniegas el permiso o no se puede identificar la ciudad, aparece un aviso y p
 ### Ordenar resultados
 - **Relevancia**: Orden original de las estaciones en la respuesta, sin puntuación de relevancia
 - **Precio ↑/↓**: Precio del combustible seleccionado, de menor a mayor o de mayor a menor
-- **Distancia**: Ordena por la distancia calculada desde tu ubicación; si no está disponible, utiliza el punto obtenido al geocodificar la ciudad. Sin ninguna referencia no se calculan distancias útiles.
+
+### Ver las más cercanas
+
+**Más cercanas (10)** es un filtro independiente de la ordenación. Selecciona hasta diez estaciones con distancia conocida y precio disponible del combustible elegido, dentro de los resultados de la búsqueda actual. Después aplica **Precio (menor)**, **Precio (mayor)** o **Relevancia**, según lo que tengas seleccionado. Al desactivarlo vuelven todos los resultados.
+
+El texto junto al control indica si las distancias parten de tu ubicación o del punto de referencia de la ciudad buscada. Son distancias en línea recta. Las estaciones sin coordenadas válidas quedan fuera de este filtro; una distancia real de cero sí se admite. Si no se pueden calcular distancias para ninguna estación del combustible elegido, el filtro se desactiva y se muestran todos los resultados disponibles.
 
 ### Gestionar favoritos
 - Haz click en ⭐ para añadir/quitar favoritos
@@ -118,7 +123,7 @@ node --check app.js
 node tests/favorites.test.cjs
 ```
 
-La suite contiene 29 pruebas con datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros, ordenación, paginación, correspondencia de precios, caché, errores de consulta, tratamiento de textos con HTML, búsqueda desde la ubicación y enlaces de navegación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
+La suite contiene 32 pruebas con datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros de combustible y cercanía, ordenación, paginación, correspondencia de precios, caché, errores de consulta, tratamiento de textos con HTML, búsqueda desde la ubicación y enlaces de navegación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
 
 Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
 
