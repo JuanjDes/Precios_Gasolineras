@@ -644,6 +644,13 @@ function renderPage() {
     displayStations(displayedStations);
 }
 
+// Sólo para texto dentro de HTML; no utilizar para URLs, scripts ni estilos.
+function escapeHtmlText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]);
+}
+
 function renderMapMarkers(stations) {
     if (!markersLayer || !map) return;
 
@@ -655,8 +662,8 @@ function renderMapMarkers(stations) {
         const marker = L.marker([station.latitude, station.longitude]);
         const isFavorite = isFavoriteStation(station.id);
         marker.bindPopup(`
-            <strong>${station.name}</strong><br>
-            ${station.address}<br>
+            <strong>${escapeHtmlText(station.name)}</strong><br>
+            ${escapeHtmlText(station.address)}<br>
             ${station.distance > 0 ? station.distance.toFixed(2) + ' km' : 'Distancia no disponible'}<br>
             ${FUEL_LABELS.gasolina95}: ${station.gasolina95 > 0 ? `${station.gasolina95.toFixed(3)}€` : 'N/D'}<br>
             ${FUEL_LABELS.gasolina98}: ${station.gasolina98 > 0 ? `${station.gasolina98.toFixed(3)}€` : 'N/D'}<br>
@@ -703,15 +710,19 @@ function displayStations(stations) {
         listItem.className = 'station-list-item';
         listItem.innerHTML = `
             <div class="station-list-header">
-                <div class="station-list-name">⛽ ${station.name}</div>
+                <div class="station-list-name"></div>
                 <div class="station-list-price">${fuelPrice}</div>
                 ${createFavoriteButtonHtml(station.id, isFavorite)}
             </div>
             <div class="station-list-details">
-                <span class="station-list-address">📍 ${station.address}</span>
+                <span class="station-list-address"></span>
                 <span class="station-list-distance">${distanceText}</span>
             </div>
         `;
+
+        // Los textos externos se insertan como texto, nunca como marcado HTML.
+        listItem.querySelector('.station-list-name').textContent = `⛽ ${station.name ?? ''}`;
+        listItem.querySelector('.station-list-address').textContent = `📍 ${station.address ?? ''}`;
 
         // Event listener para mostrar detalles
         listItem.addEventListener('click', (e) => {
@@ -759,8 +770,8 @@ function showStationDetail(station, selectedFuel) {
                     <div class="station-favorite">
                         ${createFavoriteButtonHtml(station.id, isFavoriteStation(station.id))}
                     </div>
-                    <div class="station-name">⛽ ${station.name}</div>
-                    <div class="station-address">📍 ${station.address}</div>
+                    <div class="station-name"></div>
+                    <div class="station-address"></div>
                     <div class="station-address" style="font-size: 0.85rem; color: #999;">
                         Distancia: ${station.distance && station.distance > 0 ? `${station.distance.toFixed(2)} km` : 'Sin ubicación'}
                     </div>
@@ -789,6 +800,9 @@ function showStationDetail(station, selectedFuel) {
             </div>
         </div>
     `;
+
+    overlay.querySelector('.station-name').textContent = `⛽ ${station.name ?? ''}`;
+    overlay.querySelector('.station-address').textContent = `📍 ${station.address ?? ''}`;
 
     // Event listeners
     const closeBtn = overlay.querySelector('.close-detail-btn');

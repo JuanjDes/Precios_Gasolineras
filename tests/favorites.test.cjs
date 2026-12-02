@@ -455,3 +455,60 @@ test('caché válida se identifica y caché caducada, dañada o inaccesible perm
     assert.equal((await blockedStorage.context.fetchGasStations('alfa')).stations[0].id, 'eess:101');
     assert.equal(blockedStorage.fetches(), 1);
 });
+
+test('nombres y direcciones maliciosos de API y caché se muestran como texto en lista, detalle y mapa', async () => {
+    const name = '<img src=x onerror="alert(1)"><svg onload="alert(2)">';
+    const address = '</span><script>alert(3)</script><iframe src="javascript:alert(4)">';
+    const apiApp = setup([], { realRender: true, rows: [
+        { ...rows[0], Rótulo: name, Dirección: address },
+    ] });
+    apiApp.getNode('city-input').value = 'alfa';
+    await apiApp.context.handleSearch();
+    const cachedApp = setup([...apiApp.storage], { realRender: true, networkError: true });
+    cachedApp.getNode('city-input').value = 'alfa';
+    await cachedApp.context.handleSearch();
+    assert.equal(cachedApp.fetches(), 0);
+
+    for (const app of [apiApp, cachedApp]) {
+        const station = app.run('currentStations[0]');
+        const listItem = app.getNode('results-container').children.at(-1).children[0];
+        assert.equal(listItem.querySelector('.station-list-name').textContent, `⛽ ${name}`);
+        assert.equal(listItem.querySelector('.station-list-address').textContent, `📍 ${address}`);
+        app.context.showStationDetail(station, 'gasolina95');
+        const detail = app.document.body.children.at(-1);
+        assert.equal(detail.querySelector('.station-name').textContent, `⛽ ${name}`);
+        assert.equal(detail.querySelector('.station-address').textContent, `📍 ${address}`);
+        for (const html of [listItem.innerHTML, detail.innerHTML, app.popups[0]]) {
+            assert.doesNotMatch(html, /<(?:img|svg|script|iframe)\b/i);
+        }
+        assert.match(app.popups[0], /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+        assert.match(app.popups[0], /&lt;\/span&gt;&lt;script&gt;alert\(3\)&lt;\/script&gt;/);
+        detail.querySelector('.favorite-btn').listeners.click();
+        assert.equal(app.context.isFavoriteStation(station.id), true);
+        detail.querySelector('.close-detail-btn').listeners.click();
+        assert.equal(app.document.body.children.length, 0);
+    }
+});
+
+test('el escape del mapa conserva caracteres especiales y entidades como texto literal', () => {
+    const app = setup();
+    assert.equal(app.context.escapeHtmlText('Peña & Hijos "Centro" <95> O\'Brien'),
+        'Peña &amp; Hijos &quot;Centro&quot; &lt;95&gt; O&#39;Brien');
+    assert.equal(app.context.escapeHtmlText('&lt;img&gt;'), '&amp;lt;img&amp;gt;');
+    assert.equal(app.context.escapeHtmlText(null), '');
+});
+
+test('el texto de búsqueda y los mensajes no insertan HTML', async () => {
+    const app = setup([], { realRender: true, rows: [] });
+    const payload = '<img src=x onerror="alert(1)">';
+    app.getNode('city-input').value = payload;
+    await app.context.handleSearch();
+    assert.equal(app.getNode('error-message').textContent, `No se encontraron gasolineras en ${payload}`);
+    assert.equal(app.getNode('error-message').innerHTML, '');
+    app.context.setLocationStatus(payload);
+    assert.equal(app.getNode('location-status').textContent, payload);
+    assert.equal(app.getNode('location-status').innerHTML, '');
+    app.context.setFilterBanner(payload, payload);
+    assert.equal(app.getNode('filter-banner').textContent, `${payload} — ${payload}`);
+    assert.equal(app.getNode('filter-banner').innerHTML, '');
+});

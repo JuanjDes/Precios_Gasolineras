@@ -75,6 +75,10 @@ Si falla la red, la API devuelve un error HTTP o la respuesta tiene un formato i
 
 La caché de una ciudad puede utilizarse durante cinco minutos y se identifica en el aviso de resultados. Si está caducada, dañada o no se puede leer, se intenta consultar la API. Los errores no borran los favoritos ni se guardan como resultados en caché.
 
+### Textos de estaciones
+
+Los nombres y direcciones recibidos de la API o de la caché se muestran como texto en la lista y el detalle. En los mensajes del mapa se escapan los caracteres HTML antes de insertarlos. Las etiquetas que contengan esos datos no se interpretan como elementos de la página.
+
 ### Comprobar favoritos y filtros durante el desarrollo
 
 Con Node.js 18 o posterior, desde esta carpeta y sin instalar dependencias:
