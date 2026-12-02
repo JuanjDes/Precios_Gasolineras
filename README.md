@@ -60,6 +60,23 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 ### Gestionar favoritos
 - Haz click en ⭐ para añadir/quitar favoritos
 - Los favoritos se guardan en tu navegador
+- Cada favorito se vincula al identificador `IDEESS` de la estación, por lo que se mantiene al cambiar de búsqueda, orden o página.
+- Las estaciones de demostración o sin identificador real no permiten guardar favoritos.
+
+**Compatibilidad con favoritos anteriores:** la versión antigua guardaba posiciones de una búsqueda, sin identificar la gasolinera. No es posible convertirlas con seguridad. Se conserva intacta la clave antigua `gasolineras-favoritas`, se muestra un aviso para volver a marcar las favoritas y los nuevos favoritos se guardan en `gasolineras-favoritas-v2`. La caché por ciudad también utiliza una nueva versión para evitar reutilizar identificadores antiguos.
+
+### Comprobar favoritos durante el desarrollo
+
+Con Node.js 18 o posterior, desde esta carpeta y sin instalar dependencias:
+
+```bash
+node --check app.js
+node tests/favorites.test.cjs
+```
+
+Las pruebas usan datos, almacenamiento y elementos de interfaz simulados. Comprueban identidad entre búsquedas, caché, filtros, ordenación, persistencia, conservación de datos antiguos, errores de almacenamiento y acciones de favoritos en lista, detalle y mapa. No sustituyen la comprobación en navegador.
+
+Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
 
 ## 🏗️ Arquitectura
 
@@ -84,7 +101,7 @@ precios-gasolineras/
 La aplicación consume datos de la API pública del Ministerio de Industria:
 
 ```
-GET https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres
+GET https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/
 ```
 
 ### Estructura de respuesta

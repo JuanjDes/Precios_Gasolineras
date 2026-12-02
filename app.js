@@ -44,8 +44,11 @@ const CACHE_KEY = 'gasolineras-precios-cache';
 const CACHE_TTL = 10 * 60 * 1000; // 10 minutos
 
 // Caché para resultados por ciudad (5 minutos)
-const CITY_CACHE_KEY_PREFIX = 'gasolineras-ciudad-';
+// La versión anterior de la caché sólo contenía identificadores por posición.
+const CITY_CACHE_KEY_PREFIX = 'gasolineras-ciudad-v2-';
 const CITY_CACHE_TTL = 5 * 60 * 1000; // 5 minutos
+const FAVORITES_KEY = 'gasolineras-favoritas-v2';
+const LEGACY_FAVORITES_KEY = 'gasolineras-favoritas';
 
 
 // Leaflet map.
@@ -262,14 +265,13 @@ async function handleSearch() {
 }
 
 /**
- * Simulación de fetch de gasolineras
- * Esta función será reemplazada con una llamada real a una API
+ * Consulta de precios oficiales y caché por ciudad.
  */
 async function fetchGasStations(city) {
     const normalizedCity = city.trim().toLowerCase();
 
-    // API pública del Ministerio de Industria (CNMC)
-    const apiUrl = 'https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres';
+    // Servicio público de precios de carburantes.
+    const apiUrl = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/';
 
     try {
         // Primero verificar caché por ciudad
@@ -352,7 +354,8 @@ async function fetchGasStations(city) {
         // Mapping a esquema interno (sin límite artificial para no perder estaciones reales)
         const mapped = filtered.map((item, idx) => ({
 
-            id: idx + 1,
+            id: getStationId(item.IDEESS),
+            sourceOrder: idx,
             name: item.Rótulo || item.Dirección || 'Gasolinera',
             city: item.Municipio || item.Localidad || city,
             address: item.Dirección || 'Dirección no disponible',
@@ -407,7 +410,8 @@ function getMockStations(city) {
         { id: 14, name: 'Leclerc Gasolinera', city, address: 'Carretera, 777', latitude: 40.403, longitude: -3.705, gasolina95: 1.549, gasoleo: 1.429, gasolina98: 1.659, distance: 2.6 },
         { id: 15, name: 'Gasolinera Premium Select', city, address: 'Avenida 9 de Julio, 888', latitude: 40.415, longitude: -3.69, gasolina95: 1.567, gasoleo: 1.447, gasolina98: 1.677, distance: 2.0 }
     ];
-    return mockData;
+    // Los datos de demostración no representan estaciones identificadas por la API.
+    return mockData.map((station, sourceOrder) => ({ ...station, id: null, sourceOrder }));
 }
 
 async function geocodeCity(city) {
@@ -548,8 +552,8 @@ function sortAndDisplay(sortType) {
             break;
         case 'relevance':
         default:
-            // Mantener orden original (por id)
-            sortedStations.sort((a, b) => a.id - b.id);
+            // El orden de la respuesta es independiente de la identidad de la estación.
+            sortedStations.sort((a, b) => a.sourceOrder - b.sourceOrder);
             break;
     }
 
@@ -572,7 +576,6 @@ function applyFuelFilter(stations, fuelType) {
     }
 
     const filtered = stations
-        .map((station, index) => ({ ...station, id: index + 1 }))
         .filter(station => {
             const hasPrice = station[fuelType] && station[fuelType] > 0;
             return hasPrice;
@@ -733,7 +736,6 @@ function displayStations(stations) {
         const distanceText = station.distance && station.distance > 0 ? `${station.distance.toFixed(2)} km` : 'Sin ubicación';
 
         const isFavorite = isFavoriteStation(station.id);
-        const favoriteSymbol = isFavorite ? '★' : '☆';
 
         // Crear elemento de lista compacto
         const listItem = document.createElement('div');
@@ -742,7 +744,7 @@ function displayStations(stations) {
             <div class="station-list-header">
                 <div class="station-list-name">⛽ ${station.name}</div>
                 <div class="station-list-price">${fuelPrice}</div>
-                <button class="favorite-btn ${isFavorite ? 'favorito' : ''}" data-id="${station.id}" aria-label="Añadir a favoritos">${favoriteSymbol}</button>
+                ${createFavoriteButtonHtml(station.id, isFavorite)}
             </div>
             <div class="station-list-details">
                 <span class="station-list-address">📍 ${station.address}</span>
@@ -762,7 +764,7 @@ function displayStations(stations) {
         if (favoriteButton) {
             favoriteButton.addEventListener('click', (e) => {
                 e.stopPropagation(); // Evitar que se abra el detalle
-                toggleFavoriteStation(station.id);
+                if (!toggleFavoriteStation(station.id)) return;
                 renderPage(); // Recargar la lista
             });
         }
@@ -794,9 +796,7 @@ function showStationDetail(station, selectedFuel) {
             <div class="station-detail-content">
                 <div class="station-card station-card-detail">
                     <div class="station-favorite">
-                        <button class="favorite-btn ${isFavoriteStation(station.id) ? 'favorito' : ''}" data-id="${station.id}" aria-label="Añadir a favoritos">
-                            ${isFavoriteStation(station.id) ? '★' : '☆'}
-                        </button>
+                        ${createFavoriteButtonHtml(station.id, isFavoriteStation(station.id))}
                     </div>
                     <div class="station-name">⛽ ${station.name}</div>
                     <div class="station-address">📍 ${station.address}</div>
@@ -848,10 +848,12 @@ function showStationDetail(station, selectedFuel) {
 
     // Toggle favorito
     favoriteBtn.addEventListener('click', () => {
-        toggleFavoriteStation(station.id);
+        if (!toggleFavoriteStation(station.id)) return;
         const isFav = isFavoriteStation(station.id);
         favoriteBtn.textContent = isFav ? '★' : '☆';
         favoriteBtn.classList.toggle('favorito', isFav);
+        favoriteBtn.setAttribute('aria-pressed', String(isFav));
+        favoriteBtn.setAttribute('aria-label', isFav ? 'Quitar de favoritos' : 'Añadir a favoritos');
         renderPage(); // Actualizar la lista
     });
 
@@ -881,33 +883,93 @@ function showStationDetail(station, selectedFuel) {
     document.body.appendChild(overlay);
 }
 
-function getFavoriteStations() {
-    const raw = localStorage.getItem('gasolineras-favoritas');
+function getStationId(apiId) {
+    const value = typeof apiId === 'string' || typeof apiId === 'number' ? String(apiId).trim() : '';
+    return /^\d+$/.test(value) ? `eess:${value}` : null;
+}
+
+function isValidStationId(id) {
+    return typeof id === 'string' && /^eess:\d+$/.test(id);
+}
+
+function createFavoriteButtonHtml(id, isFavorite) {
+    const available = isValidStationId(id);
+    const label = available
+        ? (isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos')
+        : 'Favoritos no disponibles: estación sin identificador real';
+    return `<button class="favorite-btn ${isFavorite ? 'favorito' : ''}" type="button"
+        aria-label="${label}" aria-pressed="${isFavorite}" title="${label}" ${available ? '' : 'disabled'}>
+        ${isFavorite ? '★' : '☆'}
+    </button>`;
+}
+
+function readFavoriteStations() {
+    const raw = localStorage.getItem(FAVORITES_KEY);
     if (!raw) return [];
+    const favorites = JSON.parse(raw);
+    if (!Array.isArray(favorites) || !favorites.every(isValidStationId)) {
+        throw new Error('Formato de favoritos no válido');
+    }
+    return [...new Set(favorites)];
+}
+
+function getFavoriteStations() {
     try {
-        return JSON.parse(raw);
+        return readFavoriteStations();
     } catch (error) {
         console.warn('Error leyendo favoritos', error);
+        showError('No se pudieron leer los favoritos guardados. Los datos se han conservado.');
         return [];
     }
 }
 
 function isFavoriteStation(id) {
+    if (!isValidStationId(id)) return false;
     const favorites = getFavoriteStations();
     return favorites.includes(id);
 }
 
 function toggleFavoriteStation(id) {
-    const favorites = getFavoriteStations();
-    const index = favorites.indexOf(id);
+    if (!isValidStationId(id)) return false;
 
-    if (index === -1) {
-        favorites.push(id);
-    } else {
-        favorites.splice(index, 1);
+    try {
+        // La lectura estricta evita sobrescribir datos dañados con una lista vacía.
+        const favorites = readFavoriteStations();
+        const index = favorites.indexOf(id);
+
+        if (index === -1) {
+            favorites.push(id);
+        } else {
+            favorites.splice(index, 1);
+        }
+
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+        return true;
+    } catch (error) {
+        console.warn('Error guardando favoritos', error);
+        showError('No se pudo guardar el cambio en favoritos. Revisa el almacenamiento del navegador.');
+        return false;
     }
+}
 
-    localStorage.setItem('gasolineras-favoritas', JSON.stringify(favorites));
+function showLegacyFavoritesNotice() {
+    const notice = document.getElementById('favorites-notice');
+    if (!notice) return;
+    try {
+        const raw = localStorage.getItem(LEGACY_FAVORITES_KEY);
+        if (!raw) return;
+        let legacy;
+        try {
+            legacy = JSON.parse(raw);
+        } catch {
+            legacy = null;
+        }
+        if (Array.isArray(legacy) && legacy.length === 0) return;
+        notice.textContent = 'Hemos corregido los favoritos. Los anteriores no permiten identificar con seguridad cada gasolinera: vuelve a marcar tus favoritas. Los datos anteriores se conservan.';
+        notice.classList.remove('hidden');
+    } catch (error) {
+        console.warn('No se pudieron comprobar los favoritos anteriores', error);
+    }
 }
 
 function setLocationStatus(text, status) {
@@ -960,4 +1022,5 @@ function setFilterBanner(mode, detail) {
 }
 
 // Log de inicialización
+showLegacyFavoritesNotice();
 console.log('Aplicación de Gasolineras cargada y lista');

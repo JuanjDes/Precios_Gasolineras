@@ -1,0 +1,201 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const favoritesKey = 'gasolineras-favoritas-v2';
+const legacyKey = 'gasolineras-favoritas';
+const rows = [
+    { IDEESS: '101', Municipio: 'Alfa', Provincia: 'Region', Rótulo: 'Estación A',
+        Latitud: '40', 'Longitud (WGS84)': '-3', 'Precio Gasolina 95 E5': '1,6' },
+    { IDEESS: '202', Municipio: 'Beta', Provincia: 'Region', Rótulo: 'Estación B',
+        Latitud: '41', 'Longitud (WGS84)': '-4', 'Precio Gasolina 95 E5': '1,4' },
+];
+
+// Dobles de DOM, almacenamiento y red: nunca usa datos ni servicios del usuario.
+function setup(initialStorage = [], options = {}) {
+    const storage = new Map(initialStorage);
+    const nodes = new Map();
+    const popups = [];
+    const requests = [];
+    let fetches = 0;
+    let renders = 0;
+    function element() {
+        return {
+            listeners: {}, children: [], selectors: new Map(), attributes: {},
+            innerHTML: '', textContent: '', style: {}, value: 'gasolina95',
+            classList: { add() {}, remove() {}, toggle() {} },
+            addEventListener(type, fn) { this.listeners[type] = fn; },
+            appendChild(child) { this.children.push(child); },
+            removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
+            scrollIntoView() {},
+            setAttribute(name, value) { this.attributes[name] = value; },
+            querySelector(selector) {
+                if (!this.selectors.has(selector)) this.selectors.set(selector, element());
+                return this.selectors.get(selector);
+            },
+        };
+    }
+    function getNode(id) {
+        if (!nodes.has(id)) nodes.set(id, element());
+        return nodes.get(id);
+    }
+    const document = {
+        getElementById: getNode, querySelectorAll: () => [], querySelector: () => null,
+        createElement: element, body: element(),
+    };
+    const context = vm.createContext({
+        document, console: { log() {}, warn() {}, error() {} },
+        localStorage: {
+            getItem(key) {
+                if (options.readError) throw new Error('Storage unavailable');
+                return storage.get(key) ?? null;
+            },
+            setItem(key, value) {
+                if (options.writeError) throw new Error('Storage full');
+                storage.set(key, value);
+            },
+        },
+        fetch: async url => {
+            fetches++;
+            requests.push(url);
+            if (options.networkError) throw new Error('Offline');
+            return { ok: !options.httpError, status: options.httpError || 200,
+                json: async () => ({ ListaEESSPrecio: options.rows || rows }) };
+        },
+        L: {
+            marker: () => ({ bindPopup(html) { popups.push(html); return this; }, addTo() {} }),
+            latLng() {},
+        },
+    });
+    vm.runInContext(source, context);
+    context.renderPage = () => { renders++; };
+    return { context, storage, getNode, document, popups, requests,
+        fetches: () => fetches, renders: () => renders,
+        run: code => vm.runInContext(code, context) };
+}
+
+test('favoritos conservan la estación entre búsquedas, caché y recargas', async () => {
+    const app = setup();
+    const alfa = (await app.context.fetchGasStations('alfa')).stations[0];
+    const beta = (await app.context.fetchGasStations('beta')).stations[0];
+    assert.equal(alfa.id, 'eess:101');
+    assert.equal(beta.id, 'eess:202');
+    assert.equal(app.context.toggleFavoriteStation(alfa.id), true);
+    assert.equal(app.context.isFavoriteStation(beta.id), false);
+    const region = (await app.context.fetchGasStations('region')).stations;
+    assert.equal(app.context.isFavoriteStation(region.find(s => s.id === alfa.id).id), true);
+    const fetches = app.fetches();
+    const cached = (await app.context.fetchGasStations('alfa')).stations[0];
+    assert.equal(app.fetches(), fetches);
+    assert.equal(cached.id, alfa.id);
+    const reloaded = setup([...app.storage]);
+    assert.equal(reloaded.context.isFavoriteStation(alfa.id), true);
+    assert.equal(reloaded.context.toggleFavoriteStation(alfa.id), true);
+    assert.equal(reloaded.context.isFavoriteStation(alfa.id), false);
+});
+
+test('consulta la dirección oficial operativa y distingue datos reales de un error HTTP', async () => {
+    const app = setup();
+    const result = await app.context.fetchGasStations('alfa');
+    assert.equal(app.requests[0], 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/');
+    assert.equal(result.isMock, false);
+    assert.equal(result.stations[0].id, 'eess:101');
+
+    const unavailable = setup([], { httpError: 503 });
+    const fallback = await unavailable.context.fetchGasStations('alfa');
+    assert.equal(fallback.isMock, true);
+    assert.ok(fallback.stations.every(station => station.id === null));
+    assert.equal(unavailable.storage.has('gasolineras-ciudad-v2-alfa'), false);
+});
+
+test('filtrar y ordenar no renumera estaciones y relevancia restaura el orden', async () => {
+    const app = setup();
+    const stations = (await app.context.fetchGasStations('region')).stations;
+    const filtered = app.context.applyFuelFilter([
+        { id: 'eess:999', gasolina95: 0 }, ...stations,
+    ], 'gasolina95');
+    assert.equal(filtered[0].id, 'eess:101');
+    app.context.fixture = filtered;
+    app.run('currentStations = fixture');
+    app.context.toggleFavoriteStation('eess:101');
+    app.context.sortAndDisplay('gasolina95-asc');
+    assert.equal(app.run('currentStations[0].id'), 'eess:202');
+    app.context.sortAndDisplay('relevance');
+    assert.equal(app.run('currentStations[0].id'), 'eess:101');
+    assert.equal(app.context.isFavoriteStation('eess:101'), true);
+});
+
+test('favoritos y cachés antiguos se conservan sin atribuirlos a estaciones reales', async () => {
+    const oldCacheKey = 'gasolineras-ciudad-alfa';
+    const oldCache = JSON.stringify({ timestamp: Date.now(), data: [{ id: 1 }] });
+    const app = setup([[legacyKey, '[1,2]'], [oldCacheKey, oldCache]]);
+    const station = (await app.context.fetchGasStations('alfa')).stations[0];
+    assert.equal(app.fetches(), 1);
+    assert.equal(app.context.isFavoriteStation(station.id), false);
+    assert.match(app.getNode('favorites-notice').textContent, /vuelve a marcar/);
+    app.context.toggleFavoriteStation(station.id);
+    assert.equal(app.storage.get(legacyKey), '[1,2]');
+    assert.equal(app.storage.get(oldCacheKey), oldCache);
+});
+
+test('datos demo y estaciones sin IDEESS no se pueden guardar como favoritos', async () => {
+    const app = setup([], { networkError: true });
+    const result = await app.context.fetchGasStations('alfa');
+    assert.equal(result.isMock, true);
+    for (const station of result.stations) {
+        assert.equal(station.id, null);
+        assert.equal(app.context.toggleFavoriteStation(station.id), false);
+        assert.match(app.context.createFavoriteButtonHtml(station.id, false), /disabled/);
+    }
+    for (const invalid of [undefined, null, {}, '123" onclick="bad', '']) {
+        assert.equal(app.context.getStationId(invalid), null);
+    }
+    const missing = setup([], { rows: [{ ...rows[0], IDEESS: undefined }] });
+    assert.equal((await missing.context.fetchGasStations('alfa')).stations[0].id, null);
+    assert.equal(app.storage.has(favoritesKey), false);
+});
+
+test('favoritos dañados o con formato incorrecto no se sobrescriben', () => {
+    for (const raw of ['{broken', '{}', '[1]', '["eess:101",null]']) {
+        const app = setup([[favoritesKey, raw]]);
+        assert.equal(app.context.isFavoriteStation('eess:101'), false);
+        assert.equal(app.context.toggleFavoriteStation('eess:101'), false);
+        assert.equal(app.storage.get(favoritesKey), raw);
+        assert.match(app.getNode('error-message').textContent, /No se pudo guardar/);
+    }
+});
+
+test('errores de lectura o escritura no simulan un guardado correcto', () => {
+    for (const options of [{ readError: true }, { writeError: true }]) {
+        const app = setup([[favoritesKey, '["eess:101"]']], options);
+        assert.equal(app.context.toggleFavoriteStation('eess:202'), false);
+        assert.equal(app.storage.get(favoritesKey), '["eess:101"]');
+    }
+});
+
+test('lista, detalle y mapa usan el mismo favorito y actualizan las etiquetas', async () => {
+    const app = setup();
+    const station = (await app.context.fetchGasStations('alfa')).stations[0];
+    app.context.displayStations([station]);
+    const list = app.getNode('results-container').children.at(-1);
+    const button = list.children[0].querySelector('.favorite-btn');
+    button.listeners.click({ stopPropagation() {} });
+    assert.equal(app.context.isFavoriteStation(station.id), true);
+    assert.equal(app.renders(), 1);
+    app.run('markersLayer = {clearLayers(){}}; map = {};');
+    app.context.renderMapMarkers([station]);
+    assert.match(app.popups[0], /Favorito: Sí/);
+    app.context.showStationDetail(station, 'gasolina95');
+    const detail = app.document.body.children.at(-1);
+    assert.match(detail.innerHTML, /aria-pressed="true"/);
+    const detailButton = detail.querySelector('.favorite-btn');
+    detailButton.listeners.click();
+    assert.equal(app.context.isFavoriteStation(station.id), false);
+    assert.equal(detailButton.attributes['aria-pressed'], 'false');
+    assert.equal(detailButton.attributes['aria-label'], 'Añadir a favoritos');
+    app.context.renderMapMarkers([station]);
+    assert.match(app.popups.at(-1), /Favorito: No/);
+});
