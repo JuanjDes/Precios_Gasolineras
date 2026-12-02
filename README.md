@@ -11,7 +11,7 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 - 🔍 **Búsqueda por ciudad**: Encuentra gasolineras en cualquier ciudad española
 - 📍 **Geolocalización**: Usa tu ubicación actual para encontrar gasolineras cercanas
 - 🗺️ **Mapa interactivo**: Visualiza todas las gasolineras en un mapa con Leaflet
-- ⛽ **Múltiples combustibles**: Gasolina 95, Gasolina 98 y Gasóleo A
+- ⛽ **Múltiples combustibles**: Gasolina 95 (E5), Gasolina 98 (E5) y Gasóleo A
 - 📊 **Ordenación flexible**: Por precio, distancia o relevancia
 - ⭐ **Favoritos**: Guarda tus gasolineras preferidas
 - 📱 **Responsive**: Funciona perfectamente en móvil y escritorio
@@ -52,6 +52,9 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 - Selecciona el tipo de combustible en el desplegable
 - La lista, el mapa y el contador se actualizan sin repetir la petición a la API; la paginación vuelve a la primera página.
 - Se muestran solo estaciones con un precio válido del combustible seleccionado. Puedes volver a otro combustible aunque el actual no tenga resultados.
+- Cada opción usa exclusivamente su campo oficial: `Precio Gasolina 95 E5`, `Precio Gasolina 98 E5` o `Precio Gasoleo A`. No se sustituyen por E10, E25, variantes premium ni Gasóleo B.
+- Los precios ausentes, inválidos o no positivos se consideran no disponibles (`N/D` en el detalle y el mapa). La estación se excluye del filtro de ese combustible.
+- La caché por ciudad utiliza `gasolineras-ciudad-v3-` para evitar reutilizar precios mezclados de versiones anteriores. Los favoritos se conservan.
 
 ### Ordenar resultados
 - **Relevancia**: Orden por defecto

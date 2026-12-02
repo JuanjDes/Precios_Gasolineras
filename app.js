@@ -47,11 +47,16 @@ const CACHE_KEY = 'gasolineras-precios-cache';
 const CACHE_TTL = 10 * 60 * 1000; // 10 minutos
 
 // Caché para resultados por ciudad (5 minutos)
-// La versión anterior de la caché sólo contenía identificadores por posición.
-const CITY_CACHE_KEY_PREFIX = 'gasolineras-ciudad-v2-';
+// v3 evita reutilizar precios de otras variantes guardados en versiones anteriores.
+const CITY_CACHE_KEY_PREFIX = 'gasolineras-ciudad-v3-';
 const CITY_CACHE_TTL = 5 * 60 * 1000; // 5 minutos
 const FAVORITES_KEY = 'gasolineras-favoritas-v2';
 const LEGACY_FAVORITES_KEY = 'gasolineras-favoritas';
+const FUEL_LABELS = {
+    gasolina95: 'Gasolina 95 (E5)',
+    gasolina98: 'Gasolina 98 (E5)',
+    gasoleo: 'Gasóleo A'
+};
 
 
 // Leaflet map.
@@ -337,9 +342,9 @@ async function fetchGasStations(city) {
             address: item.Dirección || 'Dirección no disponible',
             latitude: parseFloat((item.Latitud || '0').replace(',', '.')) || 0,
             longitude: parseFloat((item['Longitud (WGS84)'] || '0').replace(',', '.')) || 0,
-            gasolina95: parseFloat((item['Precio Gasolina 95 E5'] || item['Precio Gasolina 95 E10'] || item['Precio Gasolina 95 E25'] || '0').replace(',', '.')) || 0,
-            gasolina98: parseFloat((item['Precio Gasolina 98 E5'] || item['Precio Gasolina 98 E10'] || '0').replace(',', '.')) || 0,
-            gasoleo: parseFloat((item['Precio Gasoleo A'] || item['Precio Gasoleo B'] || '0').replace(',', '.')) || 0,
+            gasolina95: parseFuelPrice(item['Precio Gasolina 95 E5']),
+            gasolina98: parseFuelPrice(item['Precio Gasolina 98 E5']),
+            gasoleo: parseFuelPrice(item['Precio Gasoleo A']),
             distance: 0
         }));
 
@@ -365,6 +370,15 @@ async function fetchGasStations(city) {
             isMock: true
         };
     }
+}
+
+function parseFuelPrice(value) {
+    if (typeof value === 'string') {
+        const text = value.trim();
+        if (!/^\d+(?:[.,]\d+)?$/.test(text)) return null;
+        value = Number(text.replace(',', '.'));
+    }
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 function getMockStations(city) {
@@ -675,9 +689,9 @@ function renderMapMarkers(stations) {
             <strong>${station.name}</strong><br>
             ${station.address}<br>
             ${station.distance > 0 ? station.distance.toFixed(2) + ' km' : 'Distancia no disponible'}<br>
-            ${station.gasolina95 > 0 ? `95: ${station.gasolina95.toFixed(3)}€` : '95: N/D'}<br>
-            ${station.gasolina98 > 0 ? `98: ${station.gasolina98.toFixed(3)}€` : '98: N/D'}<br>
-            ${station.gasoleo > 0 ? `Gasóleo: ${station.gasoleo.toFixed(3)}€` : 'Gasóleo: N/D'}<br>
+            ${FUEL_LABELS.gasolina95}: ${station.gasolina95 > 0 ? `${station.gasolina95.toFixed(3)}€` : 'N/D'}<br>
+            ${FUEL_LABELS.gasolina98}: ${station.gasolina98 > 0 ? `${station.gasolina98.toFixed(3)}€` : 'N/D'}<br>
+            ${FUEL_LABELS.gasoleo}: ${station.gasoleo > 0 ? `${station.gasoleo.toFixed(3)}€` : 'N/D'}<br>
             Favorito: ${isFavorite ? 'Sí' : 'No'}
         `);
         marker.addTo(markersLayer);
@@ -799,19 +813,19 @@ function showStationDetail(station, selectedFuel) {
                         Distancia: ${station.distance && station.distance > 0 ? `${station.distance.toFixed(2)} km` : 'Sin ubicación'}
                     </div>
                     <div class="price-group">
-                        <span class="price-label">Precio ${selectedFuel.replace('gasolina', 'Gasolina ').replace('gasoleo', 'Gasóleo ').trim()}</span>
+                        <span class="price-label">Precio ${FUEL_LABELS[selectedFuel]}</span>
                         <span class="price-value">${station[selectedFuel] && station[selectedFuel] > 0 ? `${station[selectedFuel].toFixed(3)}€` : 'N/D'}</span>
                     </div>
                     <div class="price-group">
-                        <span class="price-label">Gasolina 95</span>
+                        <span class="price-label">${FUEL_LABELS.gasolina95}</span>
                         <span class="price-value">${station.gasolina95 > 0 ? station.gasolina95.toFixed(3) + '€' : 'N/D'}</span>
                     </div>
                     <div class="price-group">
-                        <span class="price-label">Gasolina 98</span>
+                        <span class="price-label">${FUEL_LABELS.gasolina98}</span>
                         <span class="price-value">${station.gasolina98 > 0 ? station.gasolina98.toFixed(3) + '€' : 'N/D'}</span>
                     </div>
                     <div class="price-group">
-                        <span class="price-label">Gasóleo</span>
+                        <span class="price-label">${FUEL_LABELS.gasoleo}</span>
                         <span class="price-value">${station.gasoleo > 0 ? station.gasoleo.toFixed(3) + '€' : 'N/D'}</span>
                     </div>
                     <div class="station-actions">

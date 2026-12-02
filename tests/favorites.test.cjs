@@ -30,7 +30,7 @@ function setup(initialStorage = [], options = {}) {
             get innerHTML() { return html; },
             set innerHTML(value) { html = value; this.children = []; },
             textContent: '', style: {}, value: 'gasolina95',
-            options: [{ text: 'Gasolina 95 (E5)' }, { text: 'Gasolina 98' }, { text: 'Gasóleo A' }],
+            options: [{ text: 'Gasolina 95 (E5)' }, { text: 'Gasolina 98 (E5)' }, { text: 'Gasóleo A' }],
             selectedIndex: 0,
             classList: {
                 add(name) { classes.add(name); }, remove(name) { classes.delete(name); },
@@ -127,7 +127,7 @@ test('consulta la dirección oficial operativa y distingue datos reales de un er
     const fallback = await unavailable.context.fetchGasStations('alfa');
     assert.equal(fallback.isMock, true);
     assert.ok(fallback.stations.every(station => station.id === null));
-    assert.equal(unavailable.storage.has('gasolineras-ciudad-v2-alfa'), false);
+    assert.equal(unavailable.storage.has('gasolineras-ciudad-v3-alfa'), false);
 });
 
 test('filtrar y ordenar no renumera estaciones y relevancia restaura el orden', async () => {
@@ -263,7 +263,7 @@ test('cambiar combustible recupera estaciones, reinicia página y sincroniza lis
     assert.equal(app.popups.length, 0);
     assert.equal(app.getNode('results-container').children.at(-1).children.length, 0);
     assert.equal(app.getNode('map').classList.contains('hidden'), true);
-    assert.match(app.getNode('error-message').textContent, /Gasolina 98 en alfa/);
+    assert.match(app.getNode('error-message').textContent, /Gasolina 98 \(E5\) en alfa/);
 
     changeFuel(app, 'gasolina95');
     assert.equal(app.run('currentStations.length'), 12);
@@ -320,4 +320,68 @@ test('el filtro descarta precios ausentes, no numéricos, infinitos y no positiv
     const filtered = app.context.applyFuelFilter(stations, 'gasoleo');
     assert.equal(filtered.length, 1);
     assert.equal(filtered[0].id, 'eess:8');
+});
+
+test('cada precio procede de su variante exacta sin sustituciones por E10, E25, premium o B', async () => {
+    const alternatives = {
+        'Precio Gasolina 95 E10': '9,101', 'Precio Gasolina 95 E25': '9,102',
+        'Precio Gasolina 95 E5 Premium': '9,103',
+        'Precio Gasolina 98 E10': '9,104', 'Precio Gasoleo B': '9,105',
+        'Precio Gasoleo Premium': '9,106',
+    };
+    const app = setup([], { rows: [
+        { ...rows[0], ...alternatives, 'Precio Gasolina 95 E5': '1,501',
+            'Precio Gasolina 98 E5': '1.702', 'Precio Gasoleo A': 1.403 },
+        ...[undefined, '', '0', '-1', '1,5 basura'].map((value, i) => ({
+            ...rows[0], ...alternatives, IDEESS: String(500 + i),
+            'Precio Gasolina 95 E5': value, 'Precio Gasolina 98 E5': value, 'Precio Gasoleo A': value,
+        })),
+    ] });
+    const result = await app.context.fetchGasStations('alfa');
+    assert.equal(result.isMock, false);
+    for (const [fuel, expected] of [['gasolina95', 1.501], ['gasolina98', 1.702], ['gasoleo', 1.403]]) {
+        assert.equal(result.stations[0][fuel], expected);
+        assert.ok(result.stations.slice(1).every(station => station[fuel] === null));
+        assert.equal(app.context.applyFuelFilter(result.stations, fuel).length, 1);
+    }
+});
+
+test('precios inválidos son no disponibles y los decimales completos se interpretan correctamente', () => {
+    const app = setup();
+    for (const invalid of [undefined, null, '', ' ', 0, '0,000', -1, '-1', NaN, Infinity,
+        'Infinity', '1,5 EUR', '1.5.6', '1,2,3', '0x10', '1e3', true, {}, []]) {
+        assert.equal(app.context.parseFuelPrice(invalid), null);
+    }
+    for (const valid of ['1,549', '1.549', ' 1,549 ', 1.549]) {
+        assert.equal(app.context.parseFuelPrice(valid), 1.549);
+    }
+});
+
+test('ignora caché con precios mezclados, conserva favoritos y muestra etiquetas exactas y N/D', async () => {
+    const oldKey = 'gasolineras-ciudad-v2-alfa';
+    const oldCache = JSON.stringify({ timestamp: Date.now(), data: [
+        { id: 'eess:101', gasolina95: 9.101, gasolina98: 9.104, gasoleo: 9.105 },
+    ] });
+    const app = setup([[oldKey, oldCache], [favoritesKey, '["eess:101"]']], {
+        realRender: true,
+        rows: [{ ...rows[0], 'Precio Gasolina 98 E10': '9,104', 'Precio Gasoleo B': '9,105' }],
+    });
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.fetches(), 1);
+    assert.equal(app.storage.get(oldKey), oldCache);
+    assert.equal(app.context.isFavoriteStation('eess:101'), true);
+    assert.match(app.popups[0], /Gasolina 95 \(E5\): 1\.600€/);
+    assert.match(app.popups[0], /Gasolina 98 \(E5\): N\/D/);
+    assert.match(app.popups[0], /Gasóleo A: N\/D/);
+    app.context.showStationDetail(app.run('currentStations[0]'), 'gasolina95');
+    const detail = app.document.body.children.at(-1).innerHTML;
+    assert.match(detail, /Precio Gasolina 95 \(E5\)/);
+    assert.match(detail, /Gasolina 98 \(E5\)<\/span>\s*<span class="price-value">N\/D/);
+    assert.match(detail, /Gasóleo A<\/span>\s*<span class="price-value">N\/D/);
+    assert.doesNotMatch(detail, /9\.104|9\.105|0\.000€/);
+    const cached = await app.context.fetchGasStations('alfa');
+    assert.equal(app.fetches(), 1);
+    assert.equal(cached.stations[0].gasoleo, null);
+    assert.ok(app.storage.has('gasolineras-ciudad-v3-alfa'));
 });
