@@ -23,10 +23,22 @@ function setup(initialStorage = [], options = {}) {
     let fetches = 0;
     let renders = 0;
     function element() {
+        const classes = new Set();
+        let html = '';
         return {
             listeners: {}, children: [], selectors: new Map(), attributes: {},
-            innerHTML: '', textContent: '', style: {}, value: 'gasolina95',
-            classList: { add() {}, remove() {}, toggle() {} },
+            get innerHTML() { return html; },
+            set innerHTML(value) { html = value; this.children = []; },
+            textContent: '', style: {}, value: 'gasolina95',
+            options: [{ text: 'Gasolina 95 (E5)' }, { text: 'Gasolina 98' }, { text: 'Gasóleo A' }],
+            selectedIndex: 0,
+            classList: {
+                add(name) { classes.add(name); }, remove(name) { classes.delete(name); },
+                contains(name) { return classes.has(name); },
+                toggle(name, force = !classes.has(name)) {
+                    if (force) classes.add(name); else classes.delete(name);
+                },
+            },
             addEventListener(type, fn) { this.listeners[type] = fn; },
             appendChild(child) { this.children.push(child); },
             removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
@@ -48,6 +60,7 @@ function setup(initialStorage = [], options = {}) {
     };
     const context = vm.createContext({
         document, console: { log() {}, warn() {}, error() {} },
+        setTimeout: fn => fn(),
         localStorage: {
             getItem(key) {
                 if (options.readError) throw new Error('Storage unavailable');
@@ -71,7 +84,13 @@ function setup(initialStorage = [], options = {}) {
         },
     });
     vm.runInContext(source, context);
-    context.renderPage = () => { renders++; };
+    if (options.realRender) {
+        context.geocodeCity = async () => ({ lat: 40, lng: -3 });
+        context.testMarkers = { clearLayers() { popups.length = 0; } };
+        vm.runInContext('map = {setView(){}, invalidateSize(){}}; markersLayer = testMarkers;', context);
+    } else {
+        context.renderPage = () => { renders++; };
+    }
     return { context, storage, getNode, document, popups, requests,
         fetches: () => fetches, renders: () => renders,
         run: code => vm.runInContext(code, context) };
@@ -121,7 +140,7 @@ test('filtrar y ordenar no renumera estaciones y relevancia restaura el orden', 
     app.context.fixture = filtered;
     app.run('currentStations = fixture');
     app.context.toggleFavoriteStation('eess:101');
-    app.context.sortAndDisplay('gasolina95-asc');
+    app.context.sortAndDisplay('price-asc');
     assert.equal(app.run('currentStations[0].id'), 'eess:202');
     app.context.sortAndDisplay('relevance');
     assert.equal(app.run('currentStations[0].id'), 'eess:101');
@@ -198,4 +217,107 @@ test('lista, detalle y mapa usan el mismo favorito y actualizan las etiquetas', 
     assert.equal(detailButton.attributes['aria-label'], 'Añadir a favoritos');
     app.context.renderMapMarkers([station]);
     assert.match(app.popups.at(-1), /Favorito: No/);
+});
+
+const fuelRows = [
+    ...Array.from({ length: 12 }, (_, i) => ({
+        ...rows[0], IDEESS: String(300 + i), Rótulo: `Estación ${i}`,
+        Latitud: '40,1', 'Precio Gasolina 95 E5': String(1.4 + i / 10),
+        'Precio Gasoleo A': i < 2 ? String(1.8 - i / 10) : '',
+    })),
+    { ...rows[0], IDEESS: '400', Rótulo: 'Solo diésel',
+        Latitud: '40,2', 'Precio Gasolina 95 E5': '', 'Precio Gasoleo A': '1,5' },
+];
+
+function changeFuel(app, value) {
+    const select = app.getNode('fuel-select');
+    select.value = value;
+    select.selectedIndex = ['gasolina95', 'gasolina98', 'gasoleo'].indexOf(value);
+    select.listeners.change();
+}
+
+test('cambiar combustible recupera estaciones, reinicia página y sincroniza lista, mapa y contador', async () => {
+    const app = setup([], { rows: fuelRows, realRender: true });
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.run('currentStations.length'), 12);
+    app.getNode('next-page').listeners.click();
+    assert.equal(app.run('currentPage'), 2);
+    app.context.toggleFavoriteStation('eess:300');
+
+    changeFuel(app, 'gasoleo');
+    assert.equal(app.run('currentPage'), 1);
+    assert.equal(app.run('currentStations.length'), 3);
+    assert.equal(app.run('displayedStations[2].id'), 'eess:400');
+    assert.ok(app.run('displayedStations.every(station => station.distance > 0)'));
+    assert.equal(app.getNode('results-container').children.at(-1).children.length, 3);
+    assert.equal(app.popups.length, 3);
+    assert.match(app.popups[2], /Solo diésel/);
+    assert.match(app.popups[0], /Favorito: Sí/);
+    assert.match(app.getNode('filter-banner').textContent, /3 de 13 estaciones con Gasóleo A/);
+    assert.equal(app.getNode('pagination').classList.contains('hidden'), true);
+
+    changeFuel(app, 'gasolina98');
+    assert.equal(app.run('currentStations.length'), 0);
+    assert.equal(app.run('displayedStations.length'), 0);
+    assert.equal(app.popups.length, 0);
+    assert.equal(app.getNode('results-container').children.at(-1).children.length, 0);
+    assert.equal(app.getNode('map').classList.contains('hidden'), true);
+    assert.match(app.getNode('error-message').textContent, /Gasolina 98 en alfa/);
+
+    changeFuel(app, 'gasolina95');
+    assert.equal(app.run('currentStations.length'), 12);
+    assert.equal(app.popups.length, 10);
+    assert.equal(app.getNode('error-message').textContent, '');
+    assert.equal(app.getNode('map').classList.contains('hidden'), false);
+    assert.equal(app.getNode('pagination').classList.contains('hidden'), false);
+    assert.equal(app.context.isFavoriteStation('eess:300'), true);
+    assert.equal(app.fetches(), 1);
+});
+
+test('orden por precio usa el combustible elegido y se mantiene al cambiar y buscar', async () => {
+    const app = setup([], { rows: fuelRows, realRender: true });
+    const active = { dataset: { sort: 'price-asc' } };
+    app.document.querySelector = () => active;
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.run('currentStations[0].id'), 'eess:300');
+    changeFuel(app, 'gasoleo');
+    assert.equal(app.run('currentStations[0].id'), 'eess:400');
+    assert.match(app.getNode('results-container').children.at(-1).children[0].innerHTML, /1\.500€/);
+    active.dataset.sort = 'price-desc';
+    app.context.sortAndDisplay('price-desc');
+    assert.equal(app.run('currentStations[0].id'), 'eess:300');
+    changeFuel(app, 'gasolina95');
+    assert.equal(app.run('currentStations[0].id'), 'eess:311');
+    await app.context.handleSearch();
+    assert.equal(app.run('currentStations[0].id'), 'eess:311');
+    assert.equal(app.fetches(), 1); // La segunda búsqueda usa caché.
+});
+
+test('una búsqueda sin el combustible inicial se recupera y otra ciudad vacía no reutiliza resultados', async () => {
+    const app = setup([], { rows: fuelRows, realRender: true });
+    changeFuel(app, 'gasolina98');
+    assert.equal(app.fetches(), 0);
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.run('currentStations.length'), 0);
+    changeFuel(app, 'gasoleo');
+    assert.equal(app.run('currentStations.length'), 3);
+    app.getNode('city-input').value = 'inexistente';
+    await app.context.handleSearch();
+    changeFuel(app, 'gasolina95');
+    assert.equal(app.run('currentStations.length'), 0);
+    assert.equal(app.popups.length, 0);
+    assert.match(app.getNode('error-message').textContent, /en inexistente/);
+    assert.equal(app.fetches(), 2);
+});
+
+test('el filtro descarta precios ausentes, no numéricos, infinitos y no positivos', () => {
+    const app = setup();
+    const stations = [undefined, null, '', '1.5', NaN, Infinity, -1, 0, 1.5]
+        .map((gasoleo, index) => ({ id: `eess:${index}`, gasoleo }));
+    const filtered = app.context.applyFuelFilter(stations, 'gasoleo');
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].id, 'eess:8');
 });

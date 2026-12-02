@@ -30,6 +30,9 @@ const nextPageBtn = document.getElementById('next-page');
 const pageInfo = document.getElementById('page-info');
 
 // Variables para paginación
+let searchStations = [];
+let searchCity = null;
+let searchFilterMode = '';
 let currentStations = [];
 let displayedStations = [];
 let currentPage = 1;
@@ -71,9 +74,7 @@ cityButtons.forEach(btn => {
 });
 
 fuelSelect.addEventListener('change', () => {
-    if (currentStations.length > 0) {
-        sortAndDisplay(getActiveSortType());
-    }
+    if (searchCity !== null) refreshFuelResults();
 });
 
 useLocationBtn.addEventListener('click', () => {
@@ -190,7 +191,13 @@ async function handleSearch() {
     showLoading(true);
     clearError();
     setFilterBanner(null);
-    resultsContainer.innerHTML = '';
+    searchStations = [];
+    searchCity = null;
+    currentStations = [];
+    currentPage = 1;
+    usingMockData = false;
+    sortOptions.classList.add('hidden');
+    renderPage();
     
     // Hide map during search (renderPage will show it if results exist)
     const mapElement = document.getElementById('map');
@@ -215,45 +222,14 @@ async function handleSearch() {
         }
         console.log('Estaciones obtenidas:', stations.length);
         
-        const selectedFuel = fuelSelect.value;
-        console.log('Combustible seleccionado:', selectedFuel);
-
-        if (stations.length === 0) {
-            showError(`No se encontraron gasolineras en ${city}`);
-            showLoading(false);
-            return;
-        }
-
-        console.log('Aplicando filtro de combustible:', selectedFuel);
-        currentStations = applyFuelFilter(stations, selectedFuel);
-        console.log('Estaciones filtradas:', currentStations.length);
-
-        const totalStations = stations.length;
-        const filterMode = stationsResult.filterMode || 'Filtrado principal aplicado.';
-        const filterDetail = `${currentStations.length} de ${totalStations} estaciones con ${fuelSelect.options[fuelSelect.selectedIndex].text}`;
-        setFilterBanner(filterMode, filterDetail);
-
-        if (currentStations.length === 0) {
-            showError(`No se encontraron gasolineras con combustible ${selectedFuel} en ${city}`);
-            showLoading(false);
-            return;
-        }
-
-        if (userLocation) {
-            console.log('Actualizando distancia desde ubicación del usuario');
-            updateDistanceForStations(userLocation);
-        } else if (cityCenter) {
-            console.log('Actualizando distancia desde centro de la ciudad');
-            updateDistanceForStations(cityCenter);
-        }
-
-        sortOptions.classList.remove('hidden');
+        searchStations = stations;
+        searchCity = city;
+        searchFilterMode = stationsResult.filterMode || 'Filtrado principal aplicado.';
+        refreshFuelResults();
         if (cityCenter && map) {
             console.log('Centrado el mapa en:', cityCenter);
             map.setView([cityCenter.lat, cityCenter.lng], 12);
         }
-        currentPage = 1; // Reset a página 1
-        renderPage();
         showLoading(false);
         console.log('Búsqueda completada exitosamente');
     } catch (error) {
@@ -537,15 +513,34 @@ function setCityCache(city, data) {
 /**
  * Ordenar y mostrar estaciones según el tipo seleccionado
  */
+function refreshFuelResults() {
+    clearError();
+    const selectedFuel = fuelSelect.value;
+    const fuelLabel = fuelSelect.options[fuelSelect.selectedIndex].text;
+    currentStations = applyFuelFilter(searchStations, selectedFuel);
+    updateDistanceForStations();
+    setFilterBanner(searchFilterMode,
+        `${currentStations.length} de ${searchStations.length} estaciones con ${fuelLabel}`);
+    sortOptions.classList.toggle('hidden', currentStations.length === 0);
+    sortAndDisplay(getActiveSortType());
+
+    if (searchStations.length === 0) {
+        showError(`No se encontraron gasolineras en ${searchCity}`);
+    } else if (currentStations.length === 0) {
+        showError(`No se encontraron gasolineras con ${fuelLabel} en ${searchCity}`);
+    }
+}
+
 function sortAndDisplay(sortType) {
     let sortedStations = [...currentStations];
+    const selectedFuel = fuelSelect.value;
 
     switch (sortType) {
-        case 'gasolina95-asc':
-            sortedStations.sort((a, b) => a.gasolina95 - b.gasolina95);
+        case 'price-asc':
+            sortedStations.sort((a, b) => a[selectedFuel] - b[selectedFuel]);
             break;
-        case 'gasolina95-desc':
-            sortedStations.sort((a, b) => b.gasolina95 - a.gasolina95);
+        case 'price-desc':
+            sortedStations.sort((a, b) => b[selectedFuel] - a[selectedFuel]);
             break;
         case 'distance':
             sortedStations.sort((a, b) => a.distance - b.distance);
@@ -577,7 +572,7 @@ function applyFuelFilter(stations, fuelType) {
 
     const filtered = stations
         .filter(station => {
-            const hasPrice = station[fuelType] && station[fuelType] > 0;
+            const hasPrice = Number.isFinite(station[fuelType]) && station[fuelType] > 0;
             return hasPrice;
         });
 

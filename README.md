@@ -50,11 +50,12 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 
 ### Filtrar por combustible
 - Selecciona el tipo de combustible en el desplegable
-- Los resultados se actualizan automáticamente
+- La lista, el mapa y el contador se actualizan sin repetir la petición a la API; la paginación vuelve a la primera página.
+- Se muestran solo estaciones con un precio válido del combustible seleccionado. Puedes volver a otro combustible aunque el actual no tenga resultados.
 
 ### Ordenar resultados
 - **Relevancia**: Orden por defecto
-- **Precio ↑/↓**: Gasolina 95 más barata/cara
+- **Precio ↑/↓**: Precio del combustible seleccionado, de menor a mayor o de mayor a menor
 - **Distancia**: Más cercano primero (requiere ubicación)
 
 ### Gestionar favoritos
@@ -65,7 +66,7 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 
 **Compatibilidad con favoritos anteriores:** la versión antigua guardaba posiciones de una búsqueda, sin identificar la gasolinera. No es posible convertirlas con seguridad. Se conserva intacta la clave antigua `gasolineras-favoritas`, se muestra un aviso para volver a marcar las favoritas y los nuevos favoritos se guardan en `gasolineras-favoritas-v2`. La caché por ciudad también utiliza una nueva versión para evitar reutilizar identificadores antiguos.
 
-### Comprobar favoritos durante el desarrollo
+### Comprobar favoritos y filtros durante el desarrollo
 
 Con Node.js 18 o posterior, desde esta carpeta y sin instalar dependencias:
 
@@ -77,6 +78,8 @@ node tests/favorites.test.cjs
 Las pruebas usan datos, almacenamiento y elementos de interfaz simulados. Comprueban identidad entre búsquedas, caché, filtros, ordenación, persistencia, conservación de datos antiguos, errores de almacenamiento y acciones de favoritos en lista, detalle y mapa. No sustituyen la comprobación en navegador.
 
 Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
+
+Para el cambio de combustible, alterna Gasolina 95, Gasolina 98 y Gasóleo A: comprueba precios, contador, marcadores y vuelta a la primera página. Activa el orden por precio y verifica que se aplica al combustible elegido. Si no hay resultados para uno, vuelve al anterior y comprueba que se recuperan.
 
 ## 🏗️ Arquitectura
 
