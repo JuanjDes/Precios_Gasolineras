@@ -4,23 +4,27 @@
 [![HTML5](https://img.shields.io/badge/HTML5-5.0-orange.svg)](https://developer.mozilla.org/en-US/docs/Web/HTML)
 [![CSS3](https://img.shields.io/badge/CSS3-3.0-blue.svg)](https://developer.mozilla.org/en-US/docs/Web/CSS)
 
-Una aplicación web moderna y responsive para consultar los precios de combustible en tiempo real en España. Utiliza datos oficiales del Ministerio de Industria y muestra información detallada de gasolineras con mapas interactivos.
+Aplicación web estática para consultar precios de combustible en España a partir del servicio oficial de precios de carburantes. Permite buscar estaciones, comparar precios, ver su ubicación en un mapa y guardar favoritos en el navegador.
 
 ## ✨ Características
 
-- 🔍 **Búsqueda por ciudad**: Encuentra gasolineras en cualquier ciudad española
-- 📍 **Geolocalización**: Usa tu ubicación actual para encontrar gasolineras cercanas
-- 🗺️ **Mapa interactivo**: Visualiza todas las gasolineras en un mapa con Leaflet
+- 🔍 **Búsqueda por texto**: Filtra por municipio, localidad o provincia, con búsqueda ampliada si no hay coincidencias iniciales
+- 📍 **Geolocalización**: Calcula distancias aproximadas desde tu ubicación a las estaciones de la búsqueda
+- 🗺️ **Mapa interactivo**: Muestra las estaciones con coordenadas de la página actual (hasta 10 resultados por página)
 - ⛽ **Múltiples combustibles**: Gasolina 95 (E5), Gasolina 98 (E5) y Gasóleo A
 - 📊 **Ordenación flexible**: Por precio, distancia o relevancia
 - ⭐ **Favoritos**: Guarda tus gasolineras preferidas
-- 📱 **Responsive**: Funciona perfectamente en móvil y escritorio
-- ⚡ **Rápido**: Caché inteligente para búsquedas frecuentes
-- 🔄 **Datos en tiempo real**: Información actualizada del Ministerio de Industria
+- 📱 **Diseño adaptable**: Incluye estilos para pantallas de escritorio y móvil
+- ⚡ **Caché por ciudad**: Reutiliza durante cinco minutos los resultados de una búsqueda
+- 🔄 **Consulta de precios**: Obtiene datos de la API al buscar cuando no hay caché válida; no hay actualización automática periódica
+
+La aplicación muestra los precios recibidos del servicio, sin garantizar que coincidan en ese instante con los del surtidor. Actualmente no muestra la fecha de actualización incluida en la respuesta de la API.
 
 ## 🚀 Demo
 
-[Vista la Web](https://juanjdes.github.io/Precios_Gasolineras/)
+[Visita la web](https://juanjdes.github.io/Precios_Gasolineras/)
+
+La web publicada y las capturas pueden corresponder a una versión anterior a la del código local.
 
 <p align="center">
   <img src="img/captura1.png" width="600">
@@ -32,8 +36,18 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 ## 📋 Requisitos
 
 - Navegador web moderno con JavaScript habilitado
-- Conexión a internet para datos en tiempo real
-- Geolocalización opcional (para ubicación automática)
+- Conexión a internet para consultar la API y cargar mapas y geocodificación
+- Geolocalización opcional, con permiso del usuario y en un contexto seguro (HTTPS o localhost)
+
+### Ejecutar en local
+
+No requiere instalar paquetes npm ni compilar. Sirve esta carpeta con un servidor HTTP estático. Por ejemplo, si tienes Python instalado:
+
+```bash
+python -m http.server 8000
+```
+
+Abre `http://localhost:8000` en el navegador. Node.js solo se necesita para las comprobaciones automatizadas indicadas más abajo.
 
 
 ## 📖 Uso
@@ -43,10 +57,15 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 2. Haz click en "🔍 Buscar" o presiona Enter
 3. Explora los resultados en lista o mapa
 
+La búsqueda usa coincidencias parciales de texto; puede incluir una provincia entera u otras localidades con nombres similares. Si no encuentra coincidencias iniciales, amplía la búsqueda a palabras de la dirección y el rótulo, y a coincidencias parciales de provincia. El aviso de resultados indica el modo de búsqueda o el uso de caché.
+
 ### Usar ubicación actual
 1. Haz click en "📍 Usar mi ubicación"
 2. Permite el acceso a geolocalización
-3. Las gasolineras se ordenarán por distancia
+3. Busca una ciudad si todavía no has cargado resultados
+4. Pulsa **Distancia** para ordenar por cercanía
+
+El botón obtiene tu ubicación y recalcula distancias, manteniendo el criterio de ordenación activo. No inicia una búsqueda de estaciones cercanas ni filtra por radio. Las distancias son aproximaciones en línea recta, no trayectos por carretera.
 
 ### Filtrar por combustible
 - Selecciona el tipo de combustible en el desplegable
@@ -57,15 +76,16 @@ Una aplicación web moderna y responsive para consultar los precios de combustib
 - La caché por ciudad utiliza `gasolineras-ciudad-v3-` para evitar reutilizar precios mezclados de versiones anteriores. Los favoritos se conservan.
 
 ### Ordenar resultados
-- **Relevancia**: Orden por defecto
+- **Relevancia**: Orden original de las estaciones en la respuesta, sin puntuación de relevancia
 - **Precio ↑/↓**: Precio del combustible seleccionado, de menor a mayor o de mayor a menor
-- **Distancia**: Más cercano primero (requiere ubicación)
+- **Distancia**: Ordena por la distancia calculada desde tu ubicación; si no está disponible, utiliza el punto obtenido al geocodificar la ciudad. Sin ninguna referencia no se calculan distancias útiles.
 
 ### Gestionar favoritos
 - Haz click en ⭐ para añadir/quitar favoritos
 - Los favoritos se guardan en tu navegador
 - Cada favorito se vincula al identificador `IDEESS` de la estación, por lo que se mantiene al cambiar de búsqueda, orden o página.
 - Las estaciones sin identificador real no permiten guardar favoritos.
+- No hay una vista independiente de favoritos ni sincronización entre navegadores o dispositivos.
 
 **Compatibilidad con favoritos anteriores:** la versión antigua guardaba posiciones de una búsqueda, sin identificar la gasolinera. No es posible convertirlas con seguridad. Se conserva intacta la clave antigua `gasolineras-favoritas`, se muestra un aviso para volver a marcar las favoritas y los nuevos favoritos se guardan en `gasolineras-favoritas-v2`. La caché por ciudad también utiliza una nueva versión para evitar reutilizar identificadores antiguos.
 
@@ -79,7 +99,7 @@ La caché de una ciudad puede utilizarse durante cinco minutos y se identifica e
 
 Los nombres y direcciones recibidos de la API o de la caché se muestran como texto en la lista y el detalle. En los mensajes del mapa se escapan los caracteres HTML antes de insertarlos. Las etiquetas que contengan esos datos no se interpretan como elementos de la página.
 
-### Comprobar favoritos y filtros durante el desarrollo
+### Comprobaciones durante el desarrollo
 
 Con Node.js 18 o posterior, desde esta carpeta y sin instalar dependencias:
 
@@ -88,7 +108,7 @@ node --check app.js
 node tests/favorites.test.cjs
 ```
 
-Las pruebas usan datos, almacenamiento y elementos de interfaz simulados. Comprueban identidad entre búsquedas, caché, filtros, ordenación, persistencia, conservación de datos antiguos, errores de almacenamiento y acciones de favoritos en lista, detalle y mapa. No sustituyen la comprobación en navegador.
+La suite contiene 22 pruebas con datos, red, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros, ordenación, paginación, correspondencia de precios, caché, errores de consulta y tratamiento de textos con HTML. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
 
 Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
 
@@ -97,49 +117,67 @@ Para el cambio de combustible, alterna Gasolina 95, Gasolina 98 y Gasóleo A: co
 ## 🏗️ Arquitectura
 
 ```
-precios-gasolineras/
-├── index.html          # Estructura principal
-├── styles.css          # Estilos CSS
-├── app.js             # Lógica JavaScript
-└── README.md          # Este archivo
+app/
+├── index.html              # Estructura y recursos externos
+├── styles.css              # Estilos y adaptación a pantallas
+├── app.js                  # Consultas, filtros, mapa y almacenamiento
+├── tests/favorites.test.cjs # Pruebas sin dependencias externas
+├── img/                    # Capturas e imágenes
+├── AGENTS.md               # Reglas de trabajo del proyecto
+├── .gitignore              # Exclusiones de Git
+└── README.md               # Este archivo
 ```
+
+El navegador consulta la API, filtra sus estaciones por el texto buscado y conserva los resultados completos de esa búsqueda. El combustible y la ordenación determinan la lista visible; la lista y el mapa comparten la página actual. Favoritos y caché se guardan en `localStorage`.
+
+No hay backend propio, base de datos, proceso de compilación ni service worker. Los archivos locales de diagnóstico (`api.json`, `api_docs.html`, `api_madrid.json` y `diagnose.html`) están excluidos de Git y no forman parte del funcionamiento de la aplicación.
 
 ### Tecnologías principales
 
 - **Frontend**: HTML5, CSS3, JavaScript ES6+
-- **Mapas**: Leaflet.js con OpenStreetMap
-- **API**: Ministerio de Industria (CNMC) - España
+- **Mapas**: Leaflet 1.9.4 cargado desde un CDN y teselas de OpenStreetMap
+- **API**: Servicio público de precios de carburantes, consultado directamente desde el navegador
 - **Geocoding**: Nominatim (OpenStreetMap)
 - **Almacenamiento**: localStorage para caché y favoritos
 
 ## 🔌 API
 
-La aplicación consume datos de la API pública del Ministerio de Industria:
+La aplicación utiliza este endpoint del servicio público de precios de carburantes:
 
 ```
 GET https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/
 ```
 
 ### Estructura de respuesta
+
+Ejemplo reducido e ilustrativo; los precios no representan una consulta actual:
+
 ```json
 {
   "ListaEESSPrecio": [
     {
+      "IDEESS": "12345",
       "Rótulo": "Repsol",
       "Dirección": "Calle Mayor, 123",
       "Municipio": "Madrid",
       "Provincia": "MADRID",
-      "Latitud": "40.416775",
-      "Longitud (WGS84)": "-3.703790",
-      "Precio Gasolina 95 E5": "1.549",
-      "Precio Gasolina 98 E5": "1.659",
-      "Precio Gasoleo A": "1.429"
+      "Latitud": "40,416775",
+      "Longitud (WGS84)": "-3,703790",
+      "Precio Gasolina 95 E5": "1,549",
+      "Precio Gasolina 98 E5": "1,659",
+      "Precio Gasoleo A": "1,429"
     }
   ]
 }
 ```
 
 ### Áreas de mejora
+
+Estas funciones no están implementadas:
+
+- [ ] Búsqueda por cercanía o radio desde la ubicación
+- [ ] Vista independiente de favoritos
+- [ ] Mostrar fecha de actualización de los precios
 - [ ] PWA (Progressive Web App)
 - [ ] Notificaciones de precios
 - [ ] Exportar datos (CSV/PDF)
@@ -151,7 +189,7 @@ GET https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburan
 
 ## 🙏 Agradecimientos
 
-- **Ministerio de Industria**: Por proporcionar datos abiertos
+- **Servicio público de precios de carburantes**: Por proporcionar los datos de las estaciones
 - **OpenStreetMap**: Por mapas y geocoding gratuitos
 - **Leaflet**: Por la librería de mapas
 - **Comunidad Open Source**: Por las herramientas utilizadas
@@ -166,4 +204,4 @@ GET https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburan
 
 ⭐ **Si te gusta este proyecto, dale una estrella en GitHub!**
 
-*Última actualización: Marzo 2026*
+*Última revisión de la documentación: 2 de diciembre de 2026*
