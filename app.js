@@ -17,7 +17,7 @@ const searchBtn = document.getElementById('search-btn');
 const resultsContainer = document.getElementById('results-container');
 const loadingSpinner = document.getElementById('loading-spinner');
 const errorMessage = document.getElementById('error-message');
-const cityButtons = document.querySelectorAll('.city-btn');
+const popularCitySelect = document.getElementById('popular-city-select');
 const sortOptions = document.getElementById('sort-options');
 const sortButtons = document.querySelectorAll('.sort-btn');
 const filterBanner = document.getElementById('filter-banner');
@@ -71,11 +71,12 @@ cityInput.addEventListener('keypress', (e) => {
     }
 });
 
-cityButtons.forEach(btn => {
-    btn.addEventListener('click', () => {
-        cityInput.value = btn.dataset.city;
-        handleSearch();
-    });
+popularCitySelect.addEventListener('change', () => {
+    if (!popularCitySelect.value) return;
+    cityInput.value = popularCitySelect.value;
+    // Permite volver a elegir la misma ciudad después de otra búsqueda.
+    popularCitySelect.value = '';
+    return handleSearch();
 });
 
 fuelSelect.addEventListener('change', () => {

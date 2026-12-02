@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Precios de Gasolineras - España</title>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=20261202-ciudades">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -30,15 +30,16 @@
                 </div>
 
                 <div class="suggestions">
-                    <p class="suggestions-label">Ciudades populares:</p>
-                    <div class="city-buttons">
-                        <button class="city-btn" data-city="Madrid">Madrid</button>
-                        <button class="city-btn" data-city="Barcelona">Barcelona</button>
-                        <button class="city-btn" data-city="Valencia">Valencia</button>
-                        <button class="city-btn" data-city="Sevilla">Sevilla</button>
-                        <button class="city-btn" data-city="Bilbao">Bilbao</button>
-                        <button class="city-btn" data-city="Málaga">Málaga</button>
-                    </div>
+                    <label for="popular-city-select" class="suggestions-label">Ciudades populares:</label>
+                    <select id="popular-city-select" class="city-select">
+                        <option value="">Selecciona una ciudad</option>
+                        <option value="Madrid">Madrid</option>
+                        <option value="Barcelona">Barcelona</option>
+                        <option value="Valencia">Valencia</option>
+                        <option value="Sevilla">Sevilla</option>
+                        <option value="Bilbao">Bilbao</option>
+                        <option value="Málaga">Málaga</option>
+                    </select>
                 </div>
 
                 <div class="extra-filters">
@@ -92,6 +93,6 @@
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="app.js?v=20261202-ubicacion"></script>
+    <script src="app.js?v=20261202-ciudades"></script>
 </body>
 </html>
