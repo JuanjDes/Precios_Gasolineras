@@ -267,8 +267,48 @@ main {
     line-height: 1.5;
 }
 
+.station-list > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 8px;
+    background: #f0f2ff;
+    color: #384994;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+
+.station-list > summary::-webkit-details-marker {
+    display: none;
+}
+
+.station-list > summary:hover {
+    background: #e5e9ff;
+}
+
+.station-list > summary:focus-visible {
+    outline: 2px solid #384994;
+    outline-offset: 3px;
+}
+
+.station-list > summary::after {
+    content: '';
+    width: 9px;
+    height: 9px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+}
+
+.station-list[open] > summary::after {
+    transform: translateY(2px) rotate(225deg);
+}
+
 .results-container {
-    margin-top: 30px;
+    margin-top: 10px;
 }
 
 .map {

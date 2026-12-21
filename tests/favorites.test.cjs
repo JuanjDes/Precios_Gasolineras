@@ -42,7 +42,7 @@ function setup(initialStorage = [], options = {}) {
             addEventListener(type, fn) { this.listeners[type] = fn; },
             appendChild(child) { this.children.push(child); },
             removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
-            scrollIntoView() {},
+            scrollIntoView() { this.scrolls = (this.scrolls || 0) + 1; },
             setAttribute(name, value) { this.attributes[name] = value; },
             querySelector(selector) {
                 if (!this.selectors.has(selector)) this.selectors.set(selector, element());
@@ -248,6 +248,36 @@ function changeFuel(app, value) {
     select.listeners.change();
 }
 
+test('el listado conserva su apertura y permite paginar el mapa cuando está plegado', async () => {
+    const app = setup([], { rows: fuelRows, realRender: true });
+    const list = app.getNode('station-list');
+    const map = app.getNode('map');
+    list.open = false;
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(list.hidden, false);
+    assert.equal(list.open, false);
+    assert.equal(map.scrolls, 1);
+    assert.equal(app.getNode('pagination').classList.contains('hidden'), false);
+    app.getNode('next-page').listeners.click();
+    assert.equal(list.open, false);
+    assert.equal(map.scrolls, 2);
+    assert.equal(app.popups.length, 2);
+    assert.equal(app.getNode('results-container').children.at(-1).children.length, 2);
+    list.open = true;
+    app.getNode('prev-page').listeners.click();
+    assert.equal(list.open, true);
+    assert.equal(list.scrolls, 1);
+    app.sortControls[1].listeners.click();
+    assert.equal(list.open, true);
+    changeFuel(app, 'gasolina98');
+    assert.equal(list.hidden, true);
+    changeFuel(app, 'gasoleo');
+    assert.equal(list.hidden, false);
+    assert.equal(list.open, true);
+    assert.equal(app.fetches(), 1);
+});
+
 test('cambiar combustible recupera estaciones, reinicia página y sincroniza lista, mapa y contador', async () => {
     const app = setup([], { rows: fuelRows, realRender: true });
     app.getNode('city-input').value = 'alfa';
@@ -415,6 +445,7 @@ test('errores de red, HTTP, JSON y estructura muestran aviso sin resultados fict
         assert.equal(app.run('displayedStations.length'), 0);
         assert.equal(app.popups.length, 0);
         assert.equal(app.getNode('results-container').children.at(-1).children.length, 0);
+        assert.equal(app.getNode('station-list').hidden, true);
         for (const id of ['map', 'pagination', 'sort-options', 'filter-banner']) {
             assert.equal(app.getNode(id).classList.contains('hidden'), true);
         }

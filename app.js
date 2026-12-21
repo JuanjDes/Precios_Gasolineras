@@ -14,6 +14,7 @@ console.warn = function(...args) {
 // Variables globales
 const cityInput = document.getElementById('city-input');
 const searchBtn = document.getElementById('search-btn');
+const stationList = document.getElementById('station-list');
 const resultsContainer = document.getElementById('results-container');
 const loadingSpinner = document.getElementById('loading-spinner');
 const loadingMessage = document.getElementById('loading-message');
@@ -816,6 +817,7 @@ function calculateDistance(lat1, lon1, lat2, lon2) {
  * Mostrar estaciones de gasolina en la interfaz
  */
 function displayStations(stations) {
+    stationList.hidden = stations.length === 0;
     resultsContainer.innerHTML = '';
 
     const selectedFuel = fuelSelect.value;
@@ -875,8 +877,9 @@ function displayStations(stations) {
 
     resultsContainer.appendChild(listContainer);
 
-    // Scroll suave hacia los resultados
-    const scrollTarget = savedPricesNotice ? filterBanner : resultsContainer;
+    if (stationList.hidden) return;
+    // Con la lista plegada, la paginación sigue controlando el mapa.
+    const scrollTarget = stationList.open ? (savedPricesNotice ? filterBanner : stationList) : mapContainer;
     scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 

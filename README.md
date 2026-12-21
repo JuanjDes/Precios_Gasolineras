@@ -55,7 +55,9 @@ Abre `http://localhost:8000` en el navegador. Node.js solo se necesita para las 
 ### Búsqueda básica
 1. Ingresa el nombre de una ciudad en el campo de búsqueda
 2. Haz click en "🔍 Buscar" o presiona Enter
-3. Explora los resultados en lista o mapa
+3. Explora el mapa o pulsa **Listado de gasolineras** para desplegar las estaciones de la página actual.
+
+El listado empieza plegado. Puedes abrirlo y cerrarlo con un clic o con las teclas **Intro** o **Espacio** cuando tiene el foco. Conserva su estado al cambiar de página, combustible u orden. Con la lista plegada, **Anterior** y **Siguiente** permiten recorrer las estaciones en el mapa.
 
 También puedes elegir una opción del desplegable **Ciudades populares**: rellena el campo y busca automáticamente. El desplegable vuelve a «Selecciona una ciudad» para permitir repetir la selección; la ciudad buscada permanece en el campo de texto.
 

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Precios de Gasolineras - España</title>
-    <link rel="stylesheet" href="styles.css?v=20261221-precios">
+    <link rel="stylesheet" href="styles.css?v=20261221-listado">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -70,9 +70,10 @@
             <div id="filter-banner" class="filter-banner hidden" role="status" aria-live="polite"></div>
             <div id="favorites-notice" class="filter-banner hidden" role="status" aria-live="polite"></div>
 
-            <div id="results-container" class="results-container">
-                <!-- Los resultados se cargarán aquí -->
-            </div>
+            <details id="station-list" class="station-list" hidden>
+                <summary>Listado de gasolineras</summary>
+                <div id="results-container" class="results-container"></div>
+            </details>
 
             <div id="pagination" class="pagination hidden">
                 <button id="prev-page" class="page-btn">⬅️ Anterior</button>
@@ -94,6 +95,6 @@
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="app.js?v=20261221-precios"></script>
+    <script src="app.js?v=20261221-listado"></script>
 </body>
 </html>
