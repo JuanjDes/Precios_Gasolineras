@@ -16,6 +16,7 @@ const cityInput = document.getElementById('city-input');
 const searchBtn = document.getElementById('search-btn');
 const resultsContainer = document.getElementById('results-container');
 const loadingSpinner = document.getElementById('loading-spinner');
+const loadingMessage = document.getElementById('loading-message');
 const errorMessage = document.getElementById('error-message');
 const popularCitySelect = document.getElementById('popular-city-select');
 const sortOptions = document.getElementById('sort-options');
@@ -35,6 +36,7 @@ const pageInfo = document.getElementById('page-info');
 let searchStations = [];
 let searchCity = null;
 let searchFilterMode = '';
+let savedPricesNotice = '';
 let currentStations = [];
 let displayedStations = [];
 let currentPage = 1;
@@ -46,9 +48,10 @@ let searchRequestId = 0;
 let nearbyOnly = false;
 const nearbyLimit = 10;
 
-// Caché API por 10 minutos
-const CACHE_KEY = 'gasolineras-precios-cache';
-const CACHE_TTL = 10 * 60 * 1000; // 10 minutos
+const PRICES_URL = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/';
+const PRICES_TIMEOUT_MS = 15000;
+const GEOCODING_TIMEOUT_MS = 5000;
+const RETRY_DELAY_MS = 1500;
 
 // Caché para resultados por ciudad (5 minutos)
 // v3 evita reutilizar precios de otras variantes guardados en versiones anteriores.
@@ -218,6 +221,9 @@ async function handleSearch() {
     }
 
     const requestId = ++searchRequestId;
+    loadingMessage.textContent = 'Buscando gasolineras…';
+    savedPricesNotice = '';
+    filterBanner.classList.remove('stale-prices');
     showLoading(true);
     clearError();
     setFilterBanner(null);
@@ -243,7 +249,7 @@ async function handleSearch() {
 
         // Llamar a la API para obtener gasolineras
         console.log('Obteniendo estaciones para:', city);
-        const stationsResult = await fetchGasStations(city);
+        const stationsResult = await fetchGasStations(city, requestId);
         if (requestId !== searchRequestId) return;
         const stations = stationsResult.stations || [];
         console.log('Estaciones obtenidas:', stations.length);
@@ -251,6 +257,8 @@ async function handleSearch() {
         searchStations = stations;
         searchCity = city;
         searchFilterMode = stationsResult.filterMode || '';
+        savedPricesNotice = stationsResult.savedPricesNotice || '';
+        filterBanner.classList.toggle('stale-prices', Boolean(savedPricesNotice));
         refreshFuelResults();
         if (cityCenter && map) {
             console.log('Centrado el mapa en:', cityCenter);
@@ -267,40 +275,51 @@ async function handleSearch() {
     }
 }
 
-/**
- * Consulta de precios oficiales y caché por ciudad.
- */
-async function fetchGasStations(city) {
-    const normalizedCity = city.trim().toLowerCase();
+class EmptyNationalListError extends Error {}
 
-    // Servicio público de precios de carburantes.
-    const apiUrl = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/';
+// La API nacional puede responder HTTP 200 y "OK" sin devolver ninguna estación.
+async function requestNationalPrices(requestId) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        let retryable = true;
+        try {
+            const response = await fetch(PRICES_URL, {
+                cache: 'no-store',
+                signal: globalThis.AbortSignal?.timeout?.(PRICES_TIMEOUT_MS)
+            });
+            if (!response.ok) {
+                retryable = response.status === 408 || response.status >= 500;
+                throw new Error(`Error HTTP ${response.status}`);
+            }
+            const data = await response.json();
+            const stations = data?.ListaEESSPrecio;
+            if ((data?.ResultadoConsulta != null && String(data.ResultadoConsulta).trim().toUpperCase() !== 'OK') ||
+                !Array.isArray(stations) || !stations.every(item =>
+                item && typeof item === 'object' && !Array.isArray(item))) {
+                throw new Error('Respuesta de precios con formato inválido');
+            }
+            if (stations.length === 0) {
+                throw new EmptyNationalListError('El servicio de precios oficiales devolvió el listado nacional vacío.');
+            }
+            return stations;
+        } catch (error) {
+            if (requestId !== searchRequestId || !retryable || attempt === 2) throw error;
+            loadingMessage.textContent = 'No se pudieron cargar los precios. Reintentando…';
+            await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+            if (requestId !== searchRequestId) throw error;
+        }
+    }
+}
+
+async function fetchGasStations(city, requestId = searchRequestId) {
+    const normalizedCity = city.trim().toLowerCase();
+    const cached = getCityCache(normalizedCity);
+    if (cached && Date.now() - cached.timestamp < CITY_CACHE_TTL) {
+        return { stations: cached.data, filterMode: 'Resultados cargados desde caché.' };
+    }
 
     try {
-        // Primero verificar caché por ciudad
-        console.log('Verificando caché para ciudad:', normalizedCity);
-        const cityCached = getCityCache(normalizedCity);
-        if (cityCached) {
-            console.log('Usando datos del caché de ciudad:', cityCached.length, 'estaciones');
-            return {
-                stations: cityCached,
-                filterMode: 'Resultados cargados desde caché (búsqueda previa para esta ciudad).'
-            };
-        }
-
-        console.log('Haciendo llamada a la API:', apiUrl);
-        const response = await fetch(apiUrl);
-
-        if (!response.ok) {
-            throw new Error(`Error HTTP ${response.status}`);
-        }
-
-        const data = await response.json();
-        if (!data || !Array.isArray(data.ListaEESSPrecio) ||
-            !data.ListaEESSPrecio.every(item => item && typeof item === 'object' && !Array.isArray(item))) {
-            throw new Error('Respuesta de precios con formato inválido');
-        }
-        const stationsRaw = data.ListaEESSPrecio;
+        const stationsRaw = await requestNationalPrices(requestId);
+        if (requestId !== searchRequestId) return { stations: [] };
         console.log('API respondió con:', stationsRaw.length, 'estaciones totales');
 
         // Filtrar por municipio/localidad/provincia (filtro principal)
@@ -387,8 +406,20 @@ async function fetchGasStations(city) {
         return { stations: mapped, filterMode };
 
     } catch (error) {
+        if (requestId !== searchRequestId) throw error;
         console.error('Error en fetchGasStations:', error);
-        throw new Error('No se pudieron obtener los precios oficiales. Comprueba tu conexión y pulsa «Buscar» para reintentarlo.');
+        const reason = error instanceof EmptyNationalListError
+            ? error.message : 'No se pudieron obtener los precios oficiales.';
+        if (cached) {
+            const savedAt = new Date(cached.timestamp).toLocaleString('es-ES', {
+                dateStyle: 'short', timeStyle: 'short'
+            });
+            return {
+                stations: cached.data,
+                savedPricesNotice: `${reason} Mostramos los precios guardados el ${savedAt}. Pueden haber cambiado.`
+            };
+        }
+        throw new Error(`${reason} Pulsa «Buscar» para reintentarlo.`);
     }
 }
 
@@ -412,6 +443,7 @@ async function geocodeCity(city) {
 
     try {
         const response = await fetch(url, {
+            signal: globalThis.AbortSignal?.timeout?.(GEOCODING_TIMEOUT_MS),
             headers: {
                 'Accept-Language': 'es',
                 'User-Agent': 'PreciosGasolineras/1.0 (https://example.com)'
@@ -447,6 +479,7 @@ async function reverseGeocode(lat, lng) {
     const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=10&addressdetails=1`;
     try {
         const response = await fetch(url, {
+            signal: globalThis.AbortSignal?.timeout?.(GEOCODING_TIMEOUT_MS),
             headers: {
                 'Accept-Language': 'es',
                 'User-Agent': 'PreciosGasolineras/1.0 (https://example.com)'
@@ -470,26 +503,15 @@ async function reverseGeocode(lat, lng) {
     }
 }
 
-function getCache() {
-    const raw = localStorage.getItem(CACHE_KEY);
-    if (!raw) return null;
-    try {
-        const obj = JSON.parse(raw);
-        if (Date.now() - obj.timestamp < CACHE_TTL) {
-            return obj.data;
-        }
-    } catch (error) {
-        console.warn('Cache corrupto', error);
-    }
-    return null;
-}
-
-function setCache(data) {
-    const cache = {
-        timestamp: Date.now(),
-        data
-    };
-    localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+function isValidPriceSnapshot(stations) {
+    const fuels = Object.keys(FUEL_LABELS);
+    return Array.isArray(stations) && stations.length > 0 &&
+        stations.every(station => station && typeof station.name === 'string' &&
+            typeof station.address === 'string' && Number.isInteger(station.sourceOrder) &&
+            (station.id === null || isValidStationId(station.id)) &&
+            fuels.every(key => station[key] === null ||
+                (Number.isFinite(station[key]) && station[key] > 0))) &&
+        stations.some(station => fuels.some(key => station[key] !== null));
 }
 
 // Funciones de caché por ciudad
@@ -499,11 +521,9 @@ function getCityCache(city) {
         const raw = localStorage.getItem(key);
         if (!raw) return null;
         const obj = JSON.parse(raw);
-        if (obj && Array.isArray(obj.data) &&
-            obj.data.every(station => station && typeof station === 'object' && !Array.isArray(station)) &&
-            Number.isFinite(obj.timestamp) && obj.timestamp <= Date.now() &&
-            Date.now() - obj.timestamp < CITY_CACHE_TTL) {
-            return obj.data;
+        if (Number.isSafeInteger(obj?.timestamp) && obj.timestamp > 0 &&
+            obj.timestamp <= Date.now() && isValidPriceSnapshot(obj.data)) {
+            return obj;
         }
     } catch (error) {
         console.warn('No se pudo leer la caché de ciudad', error);
@@ -512,6 +532,7 @@ function getCityCache(city) {
 }
 
 function setCityCache(city, data) {
+    if (!isValidPriceSnapshot(data)) return;
     const key = CITY_CACHE_KEY_PREFIX + city.toLowerCase().trim();
     const cache = {
         timestamp: Date.now(),
@@ -549,7 +570,7 @@ function refreshFuelResults() {
     distanceReference.textContent = reference
         ? `Distancias en línea recta desde ${reference}. «Más cercanas» selecciona hasta ${nearbyLimit} estaciones de esta búsqueda con el combustible elegido; se aplica el orden seleccionado.`
         : 'No se pueden calcular distancias. Usa tu ubicación o busca una ciudad que se pueda localizar.';
-    setFilterBanner(searchFilterMode,
+    setFilterBanner(savedPricesNotice || searchFilterMode,
         nearbyOnly
             ? `${currentStations.length} más cercanas de ${fuelCount} estaciones con ${fuelLabel}`
             : `${currentStations.length} de ${searchStations.length} estaciones con ${fuelLabel}`);
@@ -559,7 +580,9 @@ function refreshFuelResults() {
     if (searchStations.length === 0) {
         showError(`No se encontraron gasolineras en ${searchCity}`);
     } else if (currentStations.length === 0) {
-        showError(`No se encontraron gasolineras con ${fuelLabel} en ${searchCity}`);
+        showError(savedPricesNotice
+            ? `La copia guardada no contiene precios de ${fuelLabel} en ${searchCity}.`
+            : `No se encontraron gasolineras con ${fuelLabel} en ${searchCity}`);
     }
 }
 
@@ -713,6 +736,7 @@ function renderMapMarkers(stations) {
         marker.bindPopup(`
             <strong>${escapeHtmlText(station.name)}</strong><br>
             ${escapeHtmlText(station.address)}<br>
+            ${savedPricesNotice ? `<strong>${escapeHtmlText(savedPricesNotice)}</strong><br>` : ''}
             ${formatStationDistance(station.distance)}<br>
             ${FUEL_LABELS.gasolina95}: ${station.gasolina95 > 0 ? `${station.gasolina95.toFixed(3)}€` : 'N/D'}<br>
             ${FUEL_LABELS.gasolina98}: ${station.gasolina98 > 0 ? `${station.gasolina98.toFixed(3)}€` : 'N/D'}<br>
@@ -806,7 +830,8 @@ function displayStations(stations) {
     resultsContainer.appendChild(listContainer);
 
     // Scroll suave hacia los resultados
-    resultsContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const scrollTarget = savedPricesNotice ? filterBanner : resultsContainer;
+    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function formatStationDistance(distance) {
@@ -844,6 +869,7 @@ function showStationDetail(station, selectedFuel) {
                         ${createFavoriteButtonHtml(station.id, isFavoriteStation(station.id))}
                     </div>
                     <div class="station-name"></div>
+                    ${savedPricesNotice ? '<p class="stale-prices"></p>' : ''}
                     <div class="station-address"></div>
                     <div class="station-address" style="font-size: 0.85rem; color: #999;">
                         Distancia: ${formatStationDistance(station.distance)}
@@ -875,6 +901,7 @@ function showStationDetail(station, selectedFuel) {
     `;
 
     overlay.querySelector('.station-name').textContent = `⛽ ${station.name ?? ''}`;
+    if (savedPricesNotice) overlay.querySelector('.stale-prices').textContent = savedPricesNotice;
     overlay.querySelector('.station-address').textContent = `📍 ${station.address ?? ''}`;
 
     const navigationUrl = getNavigationUrl(station);

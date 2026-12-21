@@ -15,7 +15,7 @@ Aplicación web estática para consultar precios de combustible en España a par
 - 📊 **Ordenación flexible**: Por precio o relevancia, combinable con el filtro de las 10 estaciones más cercanas
 - ⭐ **Favoritos**: Guarda tus gasolineras preferidas
 - 📱 **Diseño adaptable**: Incluye estilos para pantallas de escritorio y móvil
-- ⚡ **Caché por ciudad**: Reutiliza durante cinco minutos los resultados de una búsqueda
+- ⚡ **Caché por ciudad**: Reutiliza los resultados durante cinco minutos y conserva la última copia válida por si falla el servicio
 - 🔄 **Consulta de precios**: Obtiene datos de la API al buscar cuando no hay caché válida; no hay actualización automática periódica
 
 La aplicación muestra los precios recibidos del servicio, sin garantizar que coincidan en ese instante con los del surtidor. Actualmente no muestra la fecha de actualización incluida en la respuesta de la API.
@@ -106,9 +106,13 @@ El texto junto al control indica si las distancias parten de tu ubicación o del
 
 ### Errores de consulta
 
-Si falla la red, la API devuelve un error HTTP o la respuesta tiene un formato incorrecto, se muestra un aviso y no se generan estaciones ni precios ficticios. Puedes volver a pulsar **Buscar** para reintentarlo. Una consulta válida sin coincidencias muestra un mensaje de ausencia de resultados.
+Si el listado de toda España llega vacío, la aplicación lo trata como un fallo del servicio aunque la API responda con HTTP 200 y `OK`. El mensaje «No se encontraron gasolineras» se reserva para un listado nacional con estaciones donde la búsqueda no encuentra coincidencias.
 
-La caché de una ciudad puede utilizarse durante cinco minutos y se identifica en el aviso de resultados. Si está caducada, dañada o no se puede leer, se intenta consultar la API. Los errores no borran los favoritos ni se guardan como resultados en caché.
+Ante un listado vacío, un error de red, una respuesta inválida o un error HTTP 408 o 5xx, la aplicación espera 1,5 segundos y vuelve a consultar los precios una sola vez. Si inicias otra búsqueda durante la espera, se cancela el reintento anterior. En navegadores compatibles con `AbortSignal.timeout`, cada intento de precios tiene un límite de 15 segundos y cada consulta de ubicación a Nominatim, de 5 segundos.
+
+Durante los primeros cinco minutos se usa la caché de la búsqueda. Después se intenta actualizar. Si la consulta falla, se muestran los últimos precios válidos guardados en este navegador para esa misma búsqueda, aunque sean de días anteriores. La lista, el detalle y los marcadores indican la fecha y hora de guardado local. Esa hora no garantiza que el precio siga vigente.
+
+Si no hay copia válida, aparece un aviso para volver a pulsar **Buscar**. Los fallos no generan estaciones ficticias ni sobrescriben la copia anterior. Al volver a buscar, la aplicación intenta actualizar los datos de nuevo.
 
 ### Textos de estaciones
 
@@ -123,7 +127,7 @@ node --check app.js
 node tests/favorites.test.cjs
 ```
 
-La suite contiene 32 pruebas con datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros de combustible y cercanía, ordenación, paginación, correspondencia de precios, caché, errores de consulta, tratamiento de textos con HTML, búsqueda desde la ubicación y enlaces de navegación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
+La suite usa datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros de combustible y cercanía, ordenación, paginación, correspondencia de precios, reintentos, recuperación de precios guardados, errores de consulta, tratamiento de textos con HTML, búsqueda desde la ubicación y enlaces de navegación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
 
 Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
 
@@ -219,4 +223,4 @@ Estas funciones no están implementadas:
 
 ⭐ **Si te gusta este proyecto, dale una estrella en GitHub!**
 
-*Última revisión de la documentación: 2 de diciembre de 2026*
+*Última revisión de la documentación: 21 de diciembre de 2026*

@@ -467,6 +467,16 @@ main {
     display: none;
 }
 
+.stale-prices {
+    background: #fff3cd;
+    color: #664d03;
+    border: 1px solid #e6bd52;
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin: 10px 0;
+    line-height: 1.5;
+}
+
 /* ===== ESTILOS PARA LA LISTA DE GASOLINERAS ===== */
 
 .stations-list {

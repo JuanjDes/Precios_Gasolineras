@@ -69,7 +69,7 @@ function setup(initialStorage = [], options = {}) {
     const context = vm.createContext({
         document, console: { log() {}, warn() {}, error() {} },
         navigator: {},
-        setTimeout: fn => fn(),
+        AbortSignal, setTimeout: options.setTimeout || (fn => fn()),
         localStorage: {
             getItem(key) {
                 if (options.readError) throw new Error('Storage unavailable');
@@ -400,6 +400,7 @@ test('errores de red, HTTP, JSON y estructura muestran aviso sin resultados fict
         { responseData: null }, { responseData: {} },
         { responseData: { ListaEESSPrecio: {} } },
         { responseData: { ListaEESSPrecio: [null] } },
+        { responseData: { ResultadoConsulta: 'ERROR', ListaEESSPrecio: rows } },
     ]) {
         const app = setup([[favoritesKey, '["eess:101"]']], { realRender: true, ...failure });
         app.getNode('city-input').value = 'alfa';
@@ -441,12 +442,133 @@ test('un fallo tras una búsqueda limpia los resultados y Buscar permite reinten
     assert.equal(app.getNode('error-message').textContent, '');
 });
 
-test('una respuesta válida vacía se distingue de un error del servicio', async () => {
-    const app = setup([], { realRender: true, rows: [] });
+test('un listado nacional vacío con OK provoca un único reintento y un aviso del servicio', async () => {
+    const app = setup([], { realRender: true, responseData: { ResultadoConsulta: 'OK', ListaEESSPrecio: [] } });
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.fetches(), 2);
+    assert.match(app.getNode('error-message').textContent, /listado nacional vacío.*Buscar/);
+    assert.equal(app.getNode('filter-banner').textContent, '');
+    assert.equal(app.storage.size, 0);
+    assert.equal(app.popups.length, 0);
+});
+
+test('una ciudad sin coincidencias en un listado nacional válido no provoca reintentos', async () => {
+    const app = setup([], { realRender: true, rows: [rows[1]] });
     app.getNode('city-input').value = 'alfa';
     await app.context.handleSearch();
     assert.equal(app.getNode('error-message').textContent, 'No se encontraron gasolineras en alfa');
     assert.equal(app.run('currentStations.length'), 0);
+    assert.equal(app.fetches(), 1);
+});
+
+test('un segundo intento correcto recupera los precios y sólo guarda los datos válidos', async () => {
+    for (const firstFailure of [{ rows: [] }, { networkError: true }, { httpError: 503 }]) {
+        const options = { ...firstFailure, realRender: true };
+        options.setTimeout = (resume, delay) => {
+            if (delay === 1500) {
+                assert.equal(app.storage.size, 0);
+                assert.match(app.getNode('loading-message').textContent, /Reintentando/);
+                Object.assign(options, { rows, networkError: false, httpError: null });
+            }
+            resume();
+        };
+        const app = setup([], options);
+        app.getNode('city-input').value = 'alfa';
+        await app.context.handleSearch();
+        assert.equal(app.fetches(), 2);
+        assert.equal(app.getNode('error-message').textContent, '');
+        assert.equal(app.run('currentStations[0].gasolina95'), 1.6);
+        assert.ok(app.storage.has('gasolineras-ciudad-v3-alfa'));
+    }
+    const denied = setup([], { httpError: 403 });
+    await assert.rejects(denied.context.fetchGasStations('alfa'), /precios oficiales/);
+    assert.equal(denied.fetches(), 1);
+});
+
+test('los precios de respaldo mantienen la fecha, los avisos y los favoritos hasta que vuelve el servicio', async () => {
+    const key = 'gasolineras-ciudad-v3-alfa';
+    const seed = setup();
+    await seed.context.fetchGasStations('alfa');
+    const timestamp = Date.now() - 3 * 60 * 60 * 1000;
+    const old = JSON.stringify({ ...JSON.parse(seed.storage.get(key)), timestamp });
+    const savedAt = new Date(timestamp).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+    for (const failure of [{ rows: [] }, { httpError: 503 }, { networkError: true }, { jsonError: true }]) {
+        const options = { realRender: true, ...failure };
+        const app = setup([[key, old], [favoritesKey, '["eess:101"]']], options);
+        app.getNode('city-input').value = 'Alfa';
+        await app.context.handleSearch();
+        assert.equal(app.fetches(), 2);
+        assert.equal(app.getNode('error-message').textContent, '');
+        assert.equal(app.run('currentStations[0].gasolina95'), 1.6);
+        const banner = app.getNode('filter-banner');
+        assert.ok(banner.classList.contains('stale-prices'));
+        assert.ok(banner.textContent.includes(savedAt));
+        assert.ok(app.popups[0].includes(savedAt));
+        assert.match(app.popups[0], /Favorito: Sí/);
+        app.context.showStationDetail(app.run('currentStations[0]'), 'gasolina95');
+        const detail = app.document.body.children.at(-1);
+        assert.ok(detail.querySelector('.stale-prices').textContent.includes(savedAt));
+        detail.querySelector('.close-detail-btn').listeners.click();
+        changeFuel(app, 'gasoleo');
+        assert.match(app.getNode('error-message').textContent, /copia guardada/);
+        changeFuel(app, 'gasolina95');
+        assert.ok(banner.textContent.includes(savedAt));
+        assert.equal(app.storage.get(key), old);
+        Object.assign(options, { networkError: false, httpError: null, jsonError: false,
+            rows: [{ ...rows[0], 'Precio Gasolina 95 E5': '1,339' }] });
+        await app.context.handleSearch();
+        assert.equal(app.fetches(), 3);
+        assert.equal(app.run('currentStations[0].gasolina95'), 1.339);
+        assert.ok(!banner.classList.contains('stale-prices'));
+        assert.ok(!banner.textContent.includes(savedAt));
+        assert.ok(JSON.parse(app.storage.get(key)).timestamp > timestamp);
+    }
+});
+
+test('una copia dañada, futura o de otra ciudad no se ofrece como respaldo', async () => {
+    const seed = setup();
+    await seed.context.fetchGasStations('alfa');
+    const key = 'gasolineras-ciudad-v3-alfa';
+    const { data } = JSON.parse(seed.storage.get(key));
+    const timestamp = Date.now() - 600000;
+    for (const snapshot of [
+        { timestamp, data: [] },
+        { timestamp, data: [{ ...data[0], gasolina95: '1.6' }] },
+        { timestamp: Date.now() + 600000, data },
+    ]) {
+        const raw = JSON.stringify(snapshot);
+        const app = setup([[key, raw]], { networkError: true });
+        await assert.rejects(app.context.fetchGasStations('alfa'), /precios oficiales/);
+        assert.equal(app.storage.get(key), raw);
+    }
+    const app = setup([[key, JSON.stringify({ timestamp, data })]], { rows: [] });
+    await assert.rejects(app.context.fetchGasStations('beta'), /listado nacional vacío/);
+});
+
+test('cambiar de ciudad durante la espera cancela el reintento anterior', async () => {
+    let resumeRetry;
+    let markWaiting;
+    const waiting = new Promise(resolve => { markWaiting = resolve; });
+    const options = { realRender: true, rows: [], setTimeout(resume, delay) {
+        if (delay === 1500) {
+            resumeRetry = resume;
+            markWaiting();
+        } else resume();
+    } };
+    const app = setup([], options);
+    app.getNode('city-input').value = 'alfa';
+    const first = app.context.handleSearch();
+    await waiting;
+    options.rows = rows;
+    app.getNode('city-input').value = 'beta';
+    await app.context.handleSearch();
+    resumeRetry();
+    await first;
+    assert.equal(app.fetches(), 2);
+    assert.equal(app.run('currentStations[0].id'), 'eess:202');
+    assert.equal(app.getNode('error-message').textContent, '');
+    assert.equal(app.storage.has('gasolineras-ciudad-v3-alfa'), false);
 });
 
 test('caché válida se identifica y caché caducada, dañada o inaccesible permite consultar la API', async () => {
@@ -513,7 +635,7 @@ test('el escape del mapa conserva caracteres especiales y entidades como texto l
 });
 
 test('el texto de búsqueda y los mensajes no insertan HTML', async () => {
-    const app = setup([], { realRender: true, rows: [] });
+    const app = setup([], { realRender: true });
     const payload = '<img src=x onerror="alert(1)">';
     app.getNode('city-input').value = payload;
     await app.context.handleSearch();

@@ -4,14 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Precios de Gasolineras - España</title>
-    <link rel="stylesheet" href="styles.css?v=20261202-cercanas">
+    <link rel="stylesheet" href="styles.css?v=20261221-precios">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
     <div class="container">
         <header>
             <h1>⛽ Precios de Gasolineras</h1>
-            <p class="subtitle">Consulta los precios en tiempo real en España</p>
+            <p class="subtitle">Compara precios de combustible en España</p>
         </header>
 
         <main>
@@ -80,20 +80,20 @@
                 <button id="next-page" class="page-btn">Siguiente ➡️</button>
             </div>
 
-            <div id="loading-spinner" class="loading-spinner hidden">
+            <div id="loading-spinner" class="loading-spinner hidden" role="status">
                 <div class="spinner"></div>
-                <p>Buscando gasolineras...</p>
+                <p id="loading-message">Buscando gasolineras…</p>
             </div>
 
             <div id="error-message" class="error-message hidden" role="alert"></div>
         </main>
 
         <footer>
-            <p>&copy; 2026 - Precios de Gasolineras España | Datos en tiempo real</p>
+            <p>&copy; 2026 - Precios de Gasolineras España</p>
         </footer>
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-    <script src="app.js?v=20261202-cercanas"></script>
+    <script src="app.js?v=20261221-precios"></script>
 </body>
 </html>
