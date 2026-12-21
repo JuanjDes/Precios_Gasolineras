@@ -48,7 +48,7 @@ let searchRequestId = 0;
 let nearbyOnly = false;
 const nearbyLimit = 10;
 
-const PRICES_URL = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/';
+const PRICES_BASE_URL = 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/';
 const PRICES_TIMEOUT_MS = 15000;
 const GEOCODING_TIMEOUT_MS = 5000;
 const RETRY_DELAY_MS = 1500;
@@ -277,12 +277,25 @@ async function handleSearch() {
 
 class EmptyNationalListError extends Error {}
 
+function yesterdayInMadrid(now = new Date()) {
+    // Restar un día de calendario evita desfases en los cambios de hora.
+    const [day, month, year] = new Intl.DateTimeFormat('es-ES', {
+        timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', year: 'numeric'
+    }).format(now).split('/').map(Number);
+    const yesterday = new Date(Date.UTC(year, month - 1, day - 1));
+    return yesterday.toISOString().slice(0, 10).split('-').reverse().join('/');
+}
+
 // La API nacional puede responder HTTP 200 y "OK" sin devolver ninguna estación.
-async function requestNationalPrices(requestId) {
-    for (let attempt = 1; attempt <= 2; attempt++) {
+async function requestNationalPrices(requestId, historicalDate = '') {
+    const endpoint = historicalDate
+        ? `EstacionesTerrestresHist/${historicalDate.replaceAll('/', '-')}`
+        : 'EstacionesTerrestres/';
+    const attempts = historicalDate ? 1 : 2;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
         let retryable = true;
         try {
-            const response = await fetch(PRICES_URL, {
+            const response = await fetch(PRICES_BASE_URL + endpoint, {
                 cache: 'no-store',
                 signal: globalThis.AbortSignal?.timeout?.(PRICES_TIMEOUT_MS)
             });
@@ -300,12 +313,37 @@ async function requestNationalPrices(requestId) {
             if (stations.length === 0) {
                 throw new EmptyNationalListError('El servicio de precios oficiales devolvió el listado nacional vacío.');
             }
+            if (historicalDate) {
+                const date = typeof data.Fecha === 'string' && data.Fecha.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s|$)/);
+                if (!date || `${date[1].padStart(2, '0')}/${date[2].padStart(2, '0')}/${date[3]}` !== historicalDate) {
+                    throw new Error('El histórico no corresponde a la fecha solicitada.');
+                }
+            }
             return stations;
         } catch (error) {
-            if (requestId !== searchRequestId || !retryable || attempt === 2) throw error;
+            if (requestId !== searchRequestId || !retryable || attempt === attempts) throw error;
             loadingMessage.textContent = 'No se pudieron cargar los precios. Reintentando…';
             await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
             if (requestId !== searchRequestId) throw error;
+        }
+    }
+}
+
+async function loadNationalPrices(requestId) {
+    try {
+        return { stationsRaw: await requestNationalPrices(requestId) };
+    } catch (currentError) {
+        if (requestId !== searchRequestId) throw currentError;
+        const date = yesterdayInMadrid();
+        loadingMessage.textContent = `Precios actuales no disponibles. Consultando el histórico del ${date}…`;
+        try {
+            return {
+                stationsRaw: await requestNationalPrices(requestId, date),
+                savedPricesNotice: `Los precios actuales no están disponibles. Mostramos precios del ${date}.`
+            };
+        } catch (historyError) {
+            console.warn('No se pudo consultar el histórico nacional', historyError);
+            throw currentError;
         }
     }
 }
@@ -318,7 +356,7 @@ async function fetchGasStations(city, requestId = searchRequestId) {
     }
 
     try {
-        const stationsRaw = await requestNationalPrices(requestId);
+        const { stationsRaw, savedPricesNotice } = await loadNationalPrices(requestId);
         if (requestId !== searchRequestId) return { stations: [] };
         console.log('API respondió con:', stationsRaw.length, 'estaciones totales');
 
@@ -391,6 +429,14 @@ async function fetchGasStations(city, requestId = searchRequestId) {
             gasoleo: parseFuelPrice(item['Precio Gasoleo A']),
             distance: 0
         }));
+
+        // El histórico no debe sustituir la última copia de precios actuales.
+        if (savedPricesNotice) {
+            if (!isValidPriceSnapshot(mapped)) {
+                throw new Error('El histórico no contiene precios para esta búsqueda.');
+            }
+            return { stations: mapped, filterMode, savedPricesNotice };
+        }
 
         // Si no hay resultados, devolver arreglo vacío
         if (mapped.length === 0) {
@@ -581,7 +627,7 @@ function refreshFuelResults() {
         showError(`No se encontraron gasolineras en ${searchCity}`);
     } else if (currentStations.length === 0) {
         showError(savedPricesNotice
-            ? `La copia guardada no contiene precios de ${fuelLabel} en ${searchCity}.`
+            ? `Los datos de respaldo no contienen precios de ${fuelLabel} en ${searchCity}.`
             : `No se encontraron gasolineras con ${fuelLabel} en ${searchCity}`);
     }
 }

@@ -18,7 +18,7 @@ Aplicación web estática para consultar precios de combustible en España a par
 - ⚡ **Caché por ciudad**: Reutiliza los resultados durante cinco minutos y conserva la última copia válida por si falla el servicio
 - 🔄 **Consulta de precios**: Obtiene datos de la API al buscar cuando no hay caché válida; no hay actualización automática periódica
 
-La aplicación muestra los precios recibidos del servicio, sin garantizar que coincidan en ese instante con los del surtidor. Actualmente no muestra la fecha de actualización incluida en la respuesta de la API.
+Si fallan los precios actuales, la aplicación consulta el histórico oficial de ayer e indica la fecha. Los precios pueden haber cambiado desde la consulta.
 
 ## 🚀 Demo
 
@@ -110,9 +110,12 @@ Si el listado de toda España llega vacío, la aplicación lo trata como un fall
 
 Ante un listado vacío, un error de red, una respuesta inválida o un error HTTP 408 o 5xx, la aplicación espera 1,5 segundos y vuelve a consultar los precios una sola vez. Si inicias otra búsqueda durante la espera, se cancela el reintento anterior. En navegadores compatibles con `AbortSignal.timeout`, cada intento de precios tiene un límite de 15 segundos y cada consulta de ubicación a Nominatim, de 5 segundos.
 
-Durante los primeros cinco minutos se usa la caché de la búsqueda. Después se intenta actualizar. Si la consulta falla, se muestran los últimos precios válidos guardados en este navegador para esa misma búsqueda, aunque sean de días anteriores. La lista, el detalle y los marcadores indican la fecha y hora de guardado local. Esa hora no garantiza que el precio siga vigente.
+Durante los primeros cinco minutos se usa la caché de la búsqueda. Cuando caduca o falta, se consultan los precios actuales con el reintento descrito arriba. Si el servicio sigue fallando, se aplican estos pasos en orden.
 
-Si no hay copia válida, aparece un aviso para volver a pulsar **Buscar**. Los fallos no generan estaciones ficticias ni sobrescriben la copia anterior. Al volver a buscar, la aplicación intenta actualizar los datos de nuevo.
+1. Se consulta una vez el histórico nacional del día anterior según la hora de Madrid. La fecha de la respuesta debe coincidir con la solicitada. La lista, el detalle y los marcadores muestran la fecha de los precios históricos.
+2. Si el histórico falla o no aporta precios para esa búsqueda, se utiliza la última copia válida de la misma búsqueda guardada en este navegador. El aviso indica la fecha y hora de guardado local. Los precios pueden ser de días anteriores.
+
+Si ninguna fuente ofrece datos válidos, aparece un aviso para volver a pulsar **Buscar**. Solo las consultas de precios actuales actualizan la caché. Tras mostrar datos de respaldo, la siguiente búsqueda vuelve a intentar obtener precios actuales.
 
 ### Textos de estaciones
 
@@ -127,7 +130,7 @@ node --check app.js
 node tests/favorites.test.cjs
 ```
 
-La suite usa datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros de combustible y cercanía, ordenación, paginación, correspondencia de precios, reintentos, recuperación de precios guardados, errores de consulta, tratamiento de textos con HTML, búsqueda desde la ubicación y enlaces de navegación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
+La suite usa datos, red, ubicación, almacenamiento y elementos de interfaz simulados. Comprueba favoritos, filtros de combustible y cercanía, ordenación, paginación, correspondencia de precios, reintentos, consulta y validación del histórico, recuperación de precios guardados, errores de consulta, tratamiento de textos con HTML, búsqueda desde la ubicación y enlaces de navegación. No comprueba la disponibilidad real de los servicios ni sustituye las pruebas visuales, de accesibilidad y de geolocalización en navegador.
 
 Prueba manual: marca una estación, busca otra ciudad y comprueba que no se marca una estación distinta. Vuelve a buscar la primera, cambia el orden o la página y recarga: debe seguir marcada. Quita el favorito desde el detalle y comprueba su actualización en la lista y el mapa.
 
@@ -161,10 +164,11 @@ No hay backend propio, base de datos, proceso de compilación ni service worker.
 
 ## 🔌 API
 
-La aplicación utiliza este endpoint del servicio público de precios de carburantes:
+La aplicación consulta los precios actuales y, en caso de fallo, el histórico nacional del servicio público de carburantes.
 
 ```
 GET https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/
+GET https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestresHist/DD-MM-AAAA
 ```
 
 ### Estructura de respuesta
@@ -196,7 +200,7 @@ Estas funciones no están implementadas:
 
 - [ ] Filtro por radio desde la ubicación
 - [ ] Vista independiente de favoritos
-- [ ] Mostrar fecha de actualización de los precios
+- [ ] Mostrar la fecha de actualización de los precios actuales
 - [ ] PWA (Progressive Web App)
 - [ ] Notificaciones de precios
 - [ ] Exportar datos (CSV/PDF)

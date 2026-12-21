@@ -88,6 +88,9 @@ function setup(initialStorage = [], options = {}) {
                 return { ok: !options.reverseHttpError, status: options.reverseHttpError || 200,
                     json: async () => options.reverseResponse };
             }
+            if (url.includes('/EstacionesTerrestresHist/') && options.history) {
+                return { ok: true, json: async () => options.history };
+            }
             if (options.networkError) throw new Error('Offline');
             return { ok: !options.httpError, status: options.httpError || 200,
                 json: async () => {
@@ -442,11 +445,13 @@ test('un fallo tras una búsqueda limpia los resultados y Buscar permite reinten
     assert.equal(app.getNode('error-message').textContent, '');
 });
 
-test('un listado nacional vacío con OK provoca un único reintento y un aviso del servicio', async () => {
+test('si los listados actuales y el histórico están vacíos se avisa del fallo del servicio', async () => {
     const app = setup([], { realRender: true, responseData: { ResultadoConsulta: 'OK', ListaEESSPrecio: [] } });
     app.getNode('city-input').value = 'alfa';
     await app.context.handleSearch();
-    assert.equal(app.fetches(), 2);
+    assert.equal(app.fetches(), 3);
+    assert.equal(app.requests[0], app.requests[1]);
+    assert.match(app.requests[2], /\/EstacionesTerrestresHist\//);
     assert.match(app.getNode('error-message').textContent, /listado nacional vacío.*Buscar/);
     assert.equal(app.getNode('filter-banner').textContent, '');
     assert.equal(app.storage.size, 0);
@@ -483,7 +488,77 @@ test('un segundo intento correcto recupera los precios y sólo guarda los datos 
     }
     const denied = setup([], { httpError: 403 });
     await assert.rejects(denied.context.fetchGasStations('alfa'), /precios oficiales/);
-    assert.equal(denied.fetches(), 1);
+    assert.equal(denied.fetches(), 2);
+    assert.match(denied.requests[1], /\/EstacionesTerrestresHist\//);
+});
+
+test('ayer se calcula según el calendario de Madrid incluso al cambiar de año y hora', () => {
+    const { yesterdayInMadrid } = setup().context;
+    assert.equal(yesterdayInMadrid(new Date('2026-12-31T23:10:00Z')), '31/12/2026');
+    assert.equal(yesterdayInMadrid(new Date('2026-03-29T22:15:00Z')), '29/03/2026');
+    assert.equal(yesterdayInMadrid(new Date('2024-02-29T23:30:00Z')), '29/02/2024');
+});
+
+test('el histórico precede a la copia caducada y muestra su fecha hasta recuperar el servicio', async () => {
+    const key = 'gasolineras-ciudad-v3-alfa';
+    const seed = setup();
+    const { stations } = await seed.context.fetchGasStations('alfa');
+    const old = JSON.stringify({ timestamp: Date.now() - 600000, data: stations });
+    const options = { realRender: true, rows: [], history: {
+        Fecha: '5/1/2026 0:00:00', ResultadoConsulta: 'OK',
+        ListaEESSPrecio: [{ ...rows[0], 'Precio Gasolina 95 E5': '1,391', 'Precio Gasoleo A': '1,32' }, rows[1]]
+    } };
+    const app = setup([[key, old], [favoritesKey, '["eess:101"]']], options);
+    app.context.yesterdayInMadrid = () => '05/01/2026';
+    app.getNode('city-input').value = 'alfa';
+    await app.context.handleSearch();
+    assert.equal(app.fetches(), 3);
+    assert.equal(app.requests[2], 'https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestresHist/05-01-2026');
+    assert.equal(app.run('currentStations.length'), 1);
+    assert.equal(app.run('currentStations[0].gasolina95'), 1.391);
+    assert.equal(app.storage.get(key), old);
+    const banner = app.getNode('filter-banner');
+    assert.ok(banner.classList.contains('stale-prices'));
+    assert.ok(banner.textContent.includes('05/01/2026'));
+    assert.ok(app.popups[0].includes('05/01/2026'));
+    assert.match(app.popups[0], /Favorito: Sí/);
+    app.context.showStationDetail(app.run('currentStations[0]'), 'gasolina95');
+    const detail = app.document.body.children.at(-1);
+    assert.ok(detail.querySelector('.stale-prices').textContent.includes('05/01/2026'));
+    detail.querySelector('.close-detail-btn').listeners.click();
+    changeFuel(app, 'gasolina98');
+    assert.match(app.getNode('error-message').textContent, /respaldo/);
+    changeFuel(app, 'gasoleo');
+    assert.equal(app.run('currentStations[0].gasoleo'), 1.32);
+    assert.ok(banner.textContent.includes('05/01/2026'));
+    assert.equal(app.fetches(), 3);
+    options.rows = rows;
+    changeFuel(app, 'gasolina95');
+    await app.context.handleSearch();
+    assert.equal(app.fetches(), 4);
+    assert.equal(app.run('currentStations[0].gasolina95'), 1.6);
+    assert.ok(!banner.classList.contains('stale-prices'));
+    assert.ok(!banner.textContent.includes('05/01/2026'));
+    assert.notEqual(app.storage.get(key), old);
+});
+
+test('un histórico sin fecha válida o sin precios de la ciudad deja paso a la copia local', async () => {
+    const key = 'gasolineras-ciudad-v3-alfa';
+    const { stations } = await setup().context.fetchGasStations('alfa');
+    const old = JSON.stringify({ timestamp: Date.now() - 600000, data: stations });
+    for (const history of [
+        { ListaEESSPrecio: rows },
+        { Fecha: '04/01/2026', ListaEESSPrecio: rows },
+        { Fecha: '05/01/2026', ListaEESSPrecio: [rows[1]] },
+        { Fecha: '05/01/2026', ListaEESSPrecio: [{ Municipio: 'Alfa' }] },
+    ]) {
+        const app = setup([[key, old]], { httpError: 503, history });
+        app.context.yesterdayInMadrid = () => '05/01/2026';
+        const result = await app.context.fetchGasStations('alfa');
+        assert.match(result.savedPricesNotice, /precios guardados/);
+        assert.equal(result.stations[0].gasolina95, 1.6);
+        assert.equal(app.storage.get(key), old);
+    }
 });
 
 test('los precios de respaldo mantienen la fecha, los avisos y los favoritos hasta que vuelve el servicio', async () => {
@@ -498,7 +573,7 @@ test('los precios de respaldo mantienen la fecha, los avisos y los favoritos has
         const app = setup([[key, old], [favoritesKey, '["eess:101"]']], options);
         app.getNode('city-input').value = 'Alfa';
         await app.context.handleSearch();
-        assert.equal(app.fetches(), 2);
+        assert.equal(app.fetches(), 3);
         assert.equal(app.getNode('error-message').textContent, '');
         assert.equal(app.run('currentStations[0].gasolina95'), 1.6);
         const banner = app.getNode('filter-banner');
@@ -511,14 +586,14 @@ test('los precios de respaldo mantienen la fecha, los avisos y los favoritos has
         assert.ok(detail.querySelector('.stale-prices').textContent.includes(savedAt));
         detail.querySelector('.close-detail-btn').listeners.click();
         changeFuel(app, 'gasoleo');
-        assert.match(app.getNode('error-message').textContent, /copia guardada/);
+        assert.match(app.getNode('error-message').textContent, /respaldo/);
         changeFuel(app, 'gasolina95');
         assert.ok(banner.textContent.includes(savedAt));
         assert.equal(app.storage.get(key), old);
         Object.assign(options, { networkError: false, httpError: null, jsonError: false,
             rows: [{ ...rows[0], 'Precio Gasolina 95 E5': '1,339' }] });
         await app.context.handleSearch();
-        assert.equal(app.fetches(), 3);
+        assert.equal(app.fetches(), 4);
         assert.equal(app.run('currentStations[0].gasolina95'), 1.339);
         assert.ok(!banner.classList.contains('stale-prices'));
         assert.ok(!banner.textContent.includes(savedAt));
